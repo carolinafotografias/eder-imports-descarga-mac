@@ -1,0 +1,5 @@
+pywebview>=6.0
+pyobjc-core
+pyobjc-framework-Cocoa
+pyobjc-framework-WebKit
+pyinstaller>=6.0
