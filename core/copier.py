@@ -28,6 +28,60 @@ def sanitize_filename_part(text: str) -> str:
     return cleaned.strip("._")
 
 
+def find_highest_existing_sequence(destination: str, prefix: str) -> int:
+    """Scan destination folder for existing `<prefix>_<digits>.<ext>` files and return highest number (0 if none)."""
+    if not destination or not os.path.isdir(destination):
+        return 0
+    clean_prefix = sanitize_filename_part(prefix) or "Descarga"
+    pattern = re.compile(rf"^{re.escape(clean_prefix)}_(\d+)(?:_\d+)?\.[^.]+$", re.IGNORECASE)
+    highest = 0
+    try:
+        with os.scandir(destination) as entries:
+            for entry in entries:
+                if not entry.is_file():
+                    continue
+                m = pattern.match(entry.name)
+                if m:
+                    val = int(m.group(1))
+                    if val > highest:
+                        highest = val
+    except OSError:
+        return highest
+    return highest
+
+
+def count_filtered_selection(
+    files: list[ScannedFile],
+    options: TransferOptions,
+) -> tuple[int, int, int]:
+    """Return (file_count, total_bytes, rename_group_count) for the selected extensions & date filters.
+
+    `rename_group_count` mirrors `build_transfer_plan`'s RAW+JPG pairing so sequence predictions are exact.
+    """
+    selected_set = {e.upper() for e in options.selected_extensions}
+    file_count = 0
+    total_bytes = 0
+    pair_keys: set[tuple[str, str]] = set()
+
+    for f in files:
+        if f.ext.upper() not in selected_set:
+            continue
+        if not file_matches_date_filter(
+            f.date_str or datetime.fromtimestamp(f.mtime).strftime("%Y-%m-%d"),
+            date_from=options.date_from,
+            date_to=options.date_to,
+            selected_dates=options.selected_dates,
+        ):
+            continue
+        file_count += 1
+        total_bytes += f.size
+        stem, _ = os.path.splitext(f.name)
+        parent_rel = os.path.dirname(f.rel_path)
+        pair_keys.add((parent_rel.lower(), stem.lower()))
+
+    return file_count, total_bytes, len(pair_keys)
+
+
 @dataclass
 class TransferOptions:
     destination: str

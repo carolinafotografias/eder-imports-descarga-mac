@@ -30,7 +30,7 @@ from core.state import StateManager
 
 class MacCoreTests(unittest.TestCase):
     def test_version_and_main_import(self) -> None:
-        self.assertEqual(APP_VERSION, "1.2.0")
+        self.assertEqual(APP_VERSION, "1.3.0")
         import main  # noqa: F401
 
     def test_parse_diskutil_external_sd_and_internal_apfs(self) -> None:
@@ -171,6 +171,53 @@ class MacCoreTests(unittest.TestCase):
             self.assertEqual(sm.data["rename_start_number"], 101)
             sm.update(last_destination="/Users/eder/Eventos/Outro")
             self.assertEqual(sm.data["rename_start_number"], 1)
+
+    def test_queue_sequence_prediction_and_execution(self) -> None:
+        from core.queue_manager import ImportQueueManager
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_p = Path(tmp)
+            c1, c2 = tmp_p / "VOL1", tmp_p / "VOL2"
+            dest = tmp_p / "OUT"
+            (c1 / "DCIM").mkdir(parents=True)
+            (c2 / "DCIM").mkdir(parents=True)
+            dest.mkdir()
+            (c1 / "DCIM" / "A1.ARW").write_bytes(b"1" * 4096)
+            (c1 / "DCIM" / "A1.JPG").write_bytes(b"2" * 2048)
+            (c2 / "DCIM" / "B1.ARW").write_bytes(b"3" * 4096)
+            (c2 / "DCIM" / "B2.ARW").write_bytes(b"4" * 4096)
+
+            s1 = scan_source(str(c1))
+            s2 = scan_source(str(c2))
+            sm = StateManager(state_path=tmp_p / "state.json")
+            ev = threading.Event()
+            summary: dict = {}
+            ejected: list[str] = []
+
+            qm = ImportQueueManager(
+                get_state_fn=lambda: sm.data,
+                get_disk_space_fn=lambda p: {"valid": True, "drive": "/Volumes/SSD", "free_bytes": 50_000_000_000},
+                eject_fn=lambda v: (ejected.append(v) or True, f"Ejetado {v}"),
+                record_offload_fn=sm.record_offload,
+                on_queue_updated=lambda _: None,
+                on_queue_progress=lambda _: None,
+                on_queue_complete=lambda rep: (summary.update(rep), ev.set()),
+            )
+            o1 = TransferOptions(destination=str(dest), selected_extensions=[".ARW", ".JPG"], auto_eject=True, rename_enabled=True, rename_prefix="Evento")
+            o2 = TransferOptions(destination=str(dest), selected_extensions=[".ARW"], auto_eject=True, rename_enabled=True, rename_prefix="Evento")
+            r1 = qm.add_job(str(c1), "VOL1", "/Volumes/VOL1", "Sony", "", s1.files, o1)
+            r2 = qm.add_job(str(c2), "VOL2", "/Volumes/VOL2", "Sony", "", s2.files, o2)
+            self.assertTrue(r1["ok"] and r2["ok"])
+            self.assertEqual(r1["job"]["predicted_range_label"], "Evento_0001")
+            self.assertEqual(r2["job"]["predicted_range_label"], "Evento_0002 → Evento_0003")
+            self.assertTrue(qm.start_queue()["ok"])
+            self.assertTrue(ev.wait(timeout=15))
+            self.assertTrue(summary["all_ok"])
+            self.assertEqual(ejected, ["/Volumes/VOL1", "/Volumes/VOL2"])
+            self.assertEqual(
+                sorted(p.name for p in dest.iterdir()),
+                ["Evento_0001.ARW", "Evento_0001.JPG", "Evento_0002.ARW", "Evento_0003.ARW"],
+            )
 
 
 if __name__ == "__main__":
