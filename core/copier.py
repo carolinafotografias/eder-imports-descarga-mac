@@ -496,6 +496,18 @@ class TransferRunner:
 
             emit_progress("Preparando transferência...", "", force=True, inst_speed_override=0.0)
 
+            mtp_readers: dict[str, Any] = {}
+
+            def _get_mtp_reader(dev_id: str) -> Any:
+                reader = mtp_readers.get(dev_id)
+                if reader is None:
+                    from .mtp_device import MtpSessionReader
+
+                    reader = MtpSessionReader(dev_id)
+                    reader.open()
+                    mtp_readers[dev_id] = reader
+                return reader
+
             for item in batch_items:
                 if self._cancel_event.is_set():
                     item.status = "cancelled"
@@ -541,11 +553,15 @@ class TransferRunner:
                         os.makedirs(os.path.dirname(final_p), exist_ok=True)
                         out_handles.append((final_p, tmp_p, open(tmp_p, "wb")))
 
-                    with open(item.source_path, "rb") as src_f:
-                        while True:
+                    if str(item.source_path).startswith("mtp://"):
+                        from .mtp_device import parse_mtp_uri
+
+                        dev_id, obj_id = parse_mtp_uri(item.source_path)
+                        reader = _get_mtp_reader(dev_id)
+                        for chunk in reader.iter_object_chunks(obj_id, CHUNK_SIZE):
                             if self._cancel_event.is_set():
                                 break
-                            if not self._pause_event.is_set():
+                            while not self._pause_event.is_set():
                                 emit_progress(
                                     item.source_name,
                                     dest_label,
@@ -555,10 +571,9 @@ class TransferRunner:
                                 self._pause_event.wait(0.25)
                                 last_sample_time = time.perf_counter()
                                 last_sample_bytes = bytes_copied
-                                continue
-
-                            chunk = src_f.read(CHUNK_SIZE)
-                            if not chunk:
+                                if self._cancel_event.is_set():
+                                    break
+                            if self._cancel_event.is_set():
                                 break
                             for _, _, fh in out_handles:
                                 fh.write(chunk)
@@ -566,6 +581,32 @@ class TransferRunner:
                             copied_for_file += n
                             bytes_copied += n
                             emit_progress(item.source_name, dest_label)
+                    else:
+                        with open(item.source_path, "rb") as src_f:
+                            while True:
+                                if self._cancel_event.is_set():
+                                    break
+                                if not self._pause_event.is_set():
+                                    emit_progress(
+                                        item.source_name,
+                                        dest_label,
+                                        force=True,
+                                        inst_speed_override=0.0,
+                                    )
+                                    self._pause_event.wait(0.25)
+                                    last_sample_time = time.perf_counter()
+                                    last_sample_bytes = bytes_copied
+                                    continue
+
+                                chunk = src_f.read(CHUNK_SIZE)
+                                if not chunk:
+                                    break
+                                for _, _, fh in out_handles:
+                                    fh.write(chunk)
+                                n = len(chunk)
+                                copied_for_file += n
+                                bytes_copied += n
+                                emit_progress(item.source_name, dest_label)
 
                     for _, _, fh in out_handles:
                         fh.close()
@@ -638,5 +679,10 @@ class TransferRunner:
             )
             self._on_complete(verification)
         finally:
+            for _r in list(locals().get("mtp_readers", {}).values()):
+                try:
+                    _r.close()
+                except Exception:
+                    pass
             with self._lock:
                 self._running = False

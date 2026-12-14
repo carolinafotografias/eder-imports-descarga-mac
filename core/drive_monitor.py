@@ -21,13 +21,14 @@ class DriveInfo:
     label: str  # Volume name (e.g. "SONY_A7IV")
     filesystem: str
     serial: str  # Volume UUID or device identifier
-    drive_type: str  # "removable" | "fixed" | "other"
+    drive_type: str  # "removable" | "camera_usb" | "fixed" | "other"
     is_removable: bool
     total_bytes: int
     free_bytes: int
     used_bytes: int
     used_percent: float
     has_dcim: bool
+    is_camera: bool = False
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -92,21 +93,33 @@ def parse_diskutil_info(info: dict, mount_path: str) -> DriveInfo | None:
         os.path.isdir(os.path.join(mount, d))
         for d in ("DCIM", "PRIVATE", "AVCHD", "MP_ROOT", "MISC")
     )
+    bus = str(info.get("BusProtocol") or "").upper()
+    media_name = str(info.get("MediaName") or "").lower()
+    is_camera_vol = bool(
+        is_external
+        and has_dcim
+        and (
+            "camera" in media_name
+            or any(b in media_name for b in ("sony", "canon", "nikon", "fuji", "dji", "gopro", "lumix", "leica", "blackmagic"))
+            or (bus == "USB" and not removable)
+        )
+    )
 
-    badge = "SD" if (is_external and has_dcim) else (dev_id.upper() if dev_id else "EXT")
+    badge = "USB" if is_camera_vol else ("SD" if (is_external and has_dcim) else (dev_id.upper() if dev_id else "EXT"))
     return DriveInfo(
         letter=badge,
         path=mount,
         label=label,
         filesystem=fs,
         serial=uuid,
-        drive_type="removable" if is_external else "fixed",
-        is_removable=is_external,
+        drive_type="camera_usb" if is_camera_vol else ("removable" if is_external else "fixed"),
+        is_removable=is_external or (has_dcim and mount != "/"),
         total_bytes=total_b,
         free_bytes=free_b,
         used_bytes=used_b,
         used_percent=pct,
         has_dcim=has_dcim,
+        is_camera=is_camera_vol,
     )
 
 

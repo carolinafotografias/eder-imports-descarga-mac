@@ -2982,3 +2982,22 @@ body.minimal-mode .modal-backdrop {
 .btn-eject-sm:hover:not(:disabled) {
   background: linear-gradient(180deg, #fbbf24, #e58e0b);
 }
+
+/* ---- Direct USB Camera (MTP/PTP) Styling (v1.4.0) ---- */
+.drive-letter-pill.usb-pill {
+  background: linear-gradient(135deg, #0ea5e9, #0284c7);
+  color: #fff;
+  font-size: 10.5px;
+  padding: 2px 7px;
+}
+
+.camera-usb-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  padding: 2px 7px;
+  border-radius: 99px;
+  background: rgba(14, 165, 233, 0.18);
+  color: #38bdf8;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  white-space: nowrap;
+}

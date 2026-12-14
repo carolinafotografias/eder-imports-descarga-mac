@@ -24,7 +24,10 @@ from .scanner import ScannedFile
 def _norm_folder(path: str) -> str:
     if not path:
         return ""
-    return os.path.normcase(os.path.abspath(path.strip())).rstrip("\\/")
+    raw = path.strip()
+    if raw.startswith("mtp://"):
+        return raw.lower()
+    return os.path.normcase(os.path.abspath(raw)).rstrip("\\/")
 
 
 def _norm_prefix(prefix: str) -> str:

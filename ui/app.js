@@ -1,7 +1,7 @@
 /* Eder Imports — Descarga Frontend Controller v1.3.0 (pywebview bridge) */
 
 const AppState = {
-  version: "1.3.0",
+  version: "1.4.0",
   drives: [],
   activeSourcePath: "",
   activeSourceLabel: "",
@@ -215,10 +215,11 @@ async function initApp() {
       await refreshBackupDiskSpace();
     }
 
-    // Automatically select the first detected removable memory card
+    // Automatically select the first detected removable memory card or USB camera
     const firstCard = AppState.drives.find((d) => d.is_removable);
     if (firstCard) {
       api().play_voice("card_detected");
+      const isMtp = Boolean(firstCard.path && firstCard.path.startsWith("mtp://"));
       await selectSource(firstCard.path, firstCard.label, true, firstCard.path);
     }
     syncMiniIdleState();
@@ -410,7 +411,7 @@ function renderDrives() {
   if (removable.length === 0) {
     remContainer.innerHTML = `
       <div class="drive-empty-hint">
-        Nenhum cartão removível detectado.<br/>Insira no leitor ou escolha uma pasta abaixo.
+        Nenhum cartão ou câmera USB detectado.<br/>Insira o cartão no leitor, plugue a câmera via cabo USB ou escolha uma pasta abaixo.
       </div>
     `;
   } else {
@@ -427,23 +428,39 @@ function createDriveCard(drive) {
   const isActive =
     AppState.activeSourcePath &&
     AppState.activeSourcePath.toLowerCase() === drive.path.toLowerCase();
+  const isMtp = Boolean(drive.path && drive.path.startsWith("mtp://"));
   const qPos = getQueuePositionForPath(drive.path);
+  const badgeHtml =
+    qPos > 0
+      ? `<span class="drive-queue-tag">Na fila #${qPos}</span>`
+      : isMtp || drive.is_camera
+      ? `<span class="camera-usb-tag">CÂMERA USB</span>`
+      : drive.has_dcim
+      ? `<span class="dcim-tag">DCIM</span>`
+      : "";
+  const hasCapacity = Number(drive.total_bytes || 0) > 0;
   el.className = `drive-card${isActive ? " active" : ""}`;
   el.innerHTML = `
     <div class="drive-card-top">
       <div class="drive-name-wrap">
-        <span class="drive-letter-pill mono">${escapeHtml(drive.letter)}</span>
+        <span class="drive-letter-pill mono${isMtp ? " usb-pill" : ""}">${escapeHtml(drive.letter)}</span>
         <span class="drive-label" title="${escapeHtml(drive.label)}">${escapeHtml(drive.label)}</span>
       </div>
-      ${qPos > 0 ? `<span class="drive-queue-tag">Na fila #${qPos}</span>` : (drive.has_dcim ? `<span class="dcim-tag">DCIM</span>` : "")}
+      ${badgeHtml}
     </div>
-    <div class="drive-mini-bar">
-      <div class="drive-mini-fill ${drive.used_percent > 85 ? "high" : ""}" style="width:${drive.used_percent}%"></div>
-    </div>
-    <div class="drive-meta-row mono">
-      <span>${formatBytes(drive.used_bytes)} usados</span>
-      <span>${formatBytes(drive.total_bytes)}</span>
-    </div>
+    ${
+      hasCapacity
+        ? `
+      <div class="drive-mini-bar">
+        <div class="drive-mini-fill ${drive.used_percent > 85 ? "high" : ""}" style="width:${drive.used_percent}%"></div>
+      </div>
+      <div class="drive-meta-row mono">
+        <span>${formatBytes(drive.used_bytes)} usados</span>
+        <span>${formatBytes(drive.total_bytes)}</span>
+      </div>
+    `
+        : `<div class="drive-meta-row mono"><span>Conexão direta via cabo USB</span><span>MTP/PTP</span></div>`
+    }
   `;
   el.addEventListener("click", () => {
     selectSource(drive.path, drive.label, drive.is_removable, drive.path);
@@ -471,20 +488,23 @@ window.onDrivesChanged = async function (payload) {
 
   const newCard = added.find((d) => d.is_removable) || added.find((d) => d.has_dcim);
   if (newCard) {
+    const isMtp = Boolean(newCard.path && newCard.path.startsWith("mtp://"));
+    const dispLabel = newCard.label;
+    const kindText = isMtp || newCard.is_camera ? "Nova câmera USB detectada" : "Novo cartão detectado";
     if (AppState.queue.running) {
-      showBanner(`Novo cartão detectado: ${newCard.letter} ${newCard.label}. Você pode adicioná-lo à fila em andamento!`);
+      showBanner(`${kindText}: ${dispLabel}. Você pode adicioná-lo à fila em andamento!`);
     } else if (!AppState.isTransferring) {
       $("resultModal").classList.add("hidden");
       const destNote = AppState.destination
         ? ` — pasta de destino mantida (${AppState.destination})`
         : "";
-      showBanner(`Novo cartão detectado: ${newCard.letter} ${newCard.label}${destNote}`);
+      showBanner(`${kindText}: ${dispLabel}${destNote}`);
       if (AppState.destination) {
         $("memoryBadge").classList.remove("hidden");
       }
       AppState.renameManualOverride = false;
       await refreshSuggestedStartNumber(true);
-      await selectSource(newCard.path, newCard.label, newCard.is_removable, newCard.path);
+      await selectSource(newCard.path, dispLabel, newCard.is_removable, newCard.path);
     }
   }
 };
@@ -500,7 +520,9 @@ async function selectSource(path, label, isRemovable = false, driveLetter = "") 
 
   $("activeSourceBox").classList.remove("hidden");
   $("activeSourceTitle").textContent = AppState.activeSourceLabel;
-  $("activeSourceMeta").textContent = `Escaneando ${path}...`;
+  $("activeSourceMeta").textContent = path.startsWith("mtp://")
+    ? "Lendo arquivos da câmera conectada via USB..."
+    : `Escaneando ${path}...`;
   $("activeCameraBox").classList.add("hidden");
   $("emptyState").classList.add("hidden");
   $("fileTypeList").classList.add("hidden");
@@ -654,7 +676,9 @@ function renderScanUI() {
   $("activeSourceBox").classList.remove("hidden");
   $("activeSourceTitle").textContent = AppState.activeSourceLabel;
   const filterNote = isFiltered ? " (filtrado por data)" : "";
-  $("activeSourceMeta").textContent = `${scan.source_path} • ${scan.total_files} arquivos${filterNote} em ${scan.folder_count} pastas (${formatBytes(scan.total_bytes)})`;
+  const isMtpSrc = Boolean(scan.source_path && scan.source_path.startsWith("mtp://"));
+  const srcPretty = isMtpSrc ? "Câmera USB (MTP/PTP)" : scan.source_path;
+  $("activeSourceMeta").textContent = `${srcPretty} • ${scan.total_files} arquivos${filterNote} em ${scan.folder_count} pastas (${formatBytes(scan.total_bytes)})`;
 
   if (scan.camera_model || scan.photographer) {
     $("activeCameraModel").textContent = scan.camera_model || "Câmera não identificada";
@@ -1677,12 +1701,17 @@ window.onTransferComplete = async function (report) {
   }
 
   // Eject status strip & Prominent Eject Button on Transfer Complete Screen
-  const canEject = Boolean(AppState.lastResultDriveLetter) && !Boolean(report.auto_ejected);
+  const isMtpReport = Boolean(report.source_path && report.source_path.startsWith("mtp://"));
+  const canEject = !isMtpReport && Boolean(AppState.lastResultDriveLetter) && !Boolean(report.auto_ejected);
   if (report.auto_eject_message) {
     ejectNotice.textContent = report.auto_ejected
       ? `✓ ${report.auto_eject_message}`
       : `▲ Ejeção automática: ${report.auto_eject_message}`;
     ejectNotice.className = `auto-eject-notice${report.auto_ejected ? "" : " warn"}`;
+    ejectNotice.classList.remove("hidden");
+  } else if (isMtpReport && report.matches) {
+    ejectNotice.textContent = "✓ Transferência da câmera USB conferida — já pode desconectar o cabo com segurança.";
+    ejectNotice.className = "auto-eject-notice";
     ejectNotice.classList.remove("hidden");
   } else if (canEject) {
     ejectNotice.textContent = `Cartão ${AppState.lastResultSourceLabel} ainda está conectado ao leitor — pronto para ejetar com segurança.`;
@@ -2040,7 +2069,7 @@ function bindEvents() {
     renderDrives();
     const firstCard = AppState.drives.find((d) => d.is_removable);
     if (firstCard) {
-      await selectSource(firstCard.path, firstCard.label, true, firstCard.path);
+      await selectSource(firstCard.path, `${firstCard.letter} ${firstCard.label}`, true, firstCard.letter);
     } else {
       showBanner("Nenhum cartão removível encontrado no momento.", true);
     }
