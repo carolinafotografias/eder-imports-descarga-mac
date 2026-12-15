@@ -1,3 +1,3 @@
 """Eder Imports — Descarga (macOS) core modules."""
 
-APP_VERSION = "1.4.0"
+APP_VERSION = "1.5.0"

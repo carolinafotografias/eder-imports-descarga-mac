@@ -8,6 +8,19 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from .copier import sanitize_filename_part
+
+
+def folder_name_as_prefix(path: str) -> str:
+    """Derive a clean underscore-only rename prefix from the destination folder name."""
+    raw = str(path or "").strip().rstrip("\\/")
+    if not raw:
+        return "Descarga"
+    name = Path(raw).name
+    if not name or name.endswith(":"):
+        return "Descarga"
+    return sanitize_filename_part(name) or "Descarga"
+
 
 def get_config_dir() -> Path:
     cfg_dir = Path.home() / "Library" / "Application Support" / "EderImportsDescarga"
@@ -63,6 +76,8 @@ class StateManager:
     def reset_rename_sequence(self) -> None:
         self.data["rename_start_number"] = 1
         self.data["prefix_sequences"] = {}
+        last_dest = str(self.data.get("last_destination", "") or "").strip()
+        self.data["rename_prefix"] = folder_name_as_prefix(last_dest) if last_dest else "Descarga"
         self.save()
 
     def update(self, **kwargs: Any) -> dict[str, Any]:
@@ -75,6 +90,7 @@ class StateManager:
             if dest != prev_dest:
                 self.data["rename_start_number"] = 1
                 self.data["prefix_sequences"] = {}
+                self.data["rename_prefix"] = folder_name_as_prefix(dest)
             recents: list[str] = [
                 p for p in self.data.get("recent_destinations", []) if p != dest
             ]

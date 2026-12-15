@@ -30,7 +30,7 @@ from core.state import StateManager
 
 class MacCoreTests(unittest.TestCase):
     def test_version_and_main_import(self) -> None:
-        self.assertEqual(APP_VERSION, "1.4.0")
+        self.assertEqual(APP_VERSION, "1.5.0")
         import main  # noqa: F401
 
     def test_parse_diskutil_external_sd_and_internal_apfs(self) -> None:
@@ -169,8 +169,9 @@ class MacCoreTests(unittest.TestCase):
                 next_sequence_number=101,
             )
             self.assertEqual(sm.data["rename_start_number"], 101)
-            sm.update(last_destination="/Users/eder/Eventos/Outro")
+            sm.update(last_destination="/Users/eder/Eventos/Formatura Medicina")
             self.assertEqual(sm.data["rename_start_number"], 1)
+            self.assertEqual(sm.data["rename_prefix"], "Formatura_Medicina")
 
     def test_queue_sequence_prediction_and_execution(self) -> None:
         from core.queue_manager import ImportQueueManager

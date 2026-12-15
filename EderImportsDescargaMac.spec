@@ -74,8 +74,8 @@ app = BUNDLE(
     info_plist={
         'CFBundleDisplayName': 'Eder Imports - Descarga',
         'CFBundleName': 'Eder Imports - Descarga',
-        'CFBundleShortVersionString': '1.4.0',
-        'CFBundleVersion': '1.4.0',
+        'CFBundleShortVersionString': '1.5.0',
+        'CFBundleVersion': '1.5.0',
         'NSHighResolutionCapable': True,
         'LSMinimumSystemVersion': '12.0',
         'NSRemovableVolumesUsageDescription': 'O Eder Imports - Descarga precisa acessar cartões de memória inseridos no leitor para listar e copiar seus arquivos.',

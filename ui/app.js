@@ -1,7 +1,7 @@
 /* Eder Imports — Descarga Frontend Controller v1.3.0 (pywebview bridge) */
 
 const AppState = {
-  version: "1.4.0",
+  version: "1.5.0",
   drives: [],
   activeSourcePath: "",
   activeSourceLabel: "",
@@ -26,6 +26,7 @@ const AppState = {
 
   renameEnabled: false,
   renamePrefix: "Descarga",
+  renamePrefixEditedForDest: false,
   renameStartNumber: 1,
   renameManualOverride: false,
   renameSuggestedStart: 1,
@@ -162,6 +163,15 @@ function shortFolderName(path) {
   return parts[parts.length - 1] || path;
 }
 
+function folderNameAsPrefix(path) {
+  const leaf = shortFolderName(path).trim();
+  if (!leaf || leaf.endsWith(":")) return "Descarga";
+  const cleaned = sanitizePrefixLive(leaf)
+    .replace(/_+/g, "_")
+    .replace(/^[._]+|[._]+$/g, "");
+  return cleaned || "Descarga";
+}
+
 /* ---------------- DOM Shortcuts ---------------- */
 
 const $ = (id) => document.getElementById(id);
@@ -236,7 +246,11 @@ function applySavedState(st) {
   AppState.backupDestination = st.backup_destination || "";
   AppState.autoEject = Boolean(st.auto_eject);
   AppState.renameEnabled = Boolean(st.rename_enabled);
-  AppState.renamePrefix = sanitizePrefixLive(st.rename_prefix || "Descarga") || "Descarga";
+  // Always default rename prefix to the current destination folder name so old job names never leak in!
+  AppState.renamePrefix = AppState.destination
+    ? folderNameAsPrefix(AppState.destination)
+    : sanitizePrefixLive(st.rename_prefix || "Descarga") || "Descarga";
+  AppState.renamePrefixEditedForDest = false;
   AppState.prefixSequences = st.prefix_sequences || {};
   AppState.voiceEnabled = st.voice_enabled !== false;
   AppState.history = st.history || [];
@@ -831,9 +845,13 @@ async function setDestination(path) {
   AppState.destRestoredFromMemory = false;
 
   if (changed) {
+    // New destination folder -> force rename prefix to match folder name and reset sequence
     AppState.prefixSequences = {};
     AppState.renameManualOverride = false;
+    AppState.renamePrefixEditedForDest = false;
+    AppState.renamePrefix = folderNameAsPrefix(path);
     AppState.renameStartNumber = 1;
+    $("renamePrefix").value = AppState.renamePrefix;
     $("renameStartNumber").value = 1;
   }
 
@@ -2225,9 +2243,13 @@ function bindEvents() {
     if (AppState.backupDestination) api().open_in_explorer(AppState.backupDestination);
   });
 
-  // Rename options (no spaces -> _, smart queue-aware start number suggestion!)
+  // Rename options (no spaces -> _, defaults to destination folder name, smart queue-aware start number!)
   $("chkRenameEnabled").addEventListener("change", async (e) => {
     AppState.renameEnabled = e.target.checked;
+    if (AppState.renameEnabled && AppState.destination && !AppState.renamePrefixEditedForDest) {
+      AppState.renamePrefix = folderNameAsPrefix(AppState.destination);
+      $("renamePrefix").value = AppState.renamePrefix;
+    }
     updateRenameVisibility();
     if (AppState.renameEnabled) {
       AppState.renameManualOverride = false;
@@ -2245,6 +2267,7 @@ function bindEvents() {
       if (caret !== null) input.setSelectionRange(caret, caret);
     }
     AppState.renamePrefix = cleaned;
+    AppState.renamePrefixEditedForDest = true;
     AppState.renameManualOverride = false;
     await refreshSuggestedStartNumber(true);
     await persistSettings();
