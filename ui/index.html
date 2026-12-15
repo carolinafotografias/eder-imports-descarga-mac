@@ -75,7 +75,7 @@
       <div class="win-titlebar-drag pywebview-drag-region" id="winTitlebarDrag">
         <span class="win-tb-monogram">EI</span>
         <span class="win-tb-title">Eder Imports — Descarga de Cartão de Memória</span>
-        <span class="version-pill mono" id="appVersionBadge">v1.5.0</span>
+        <span class="version-pill mono" id="appVersionBadge">v1.6.0</span>
       </div>
       <div class="win-controls">
         <button class="win-btn win-btn-minimal" id="btnWinMinimal" title="Modo Minimalista — Mini-janela no canto superior esquerdo">
@@ -117,6 +117,12 @@
       </div>
 
       <div class="topbar-actions">
+        <button class="btn-top update-top-btn hidden" id="btnUpdateAvailable" title="Nova versão disponível para baixar e instalar">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+            <path d="M12 19V5M5 12l7-7 7 7"/>
+          </svg>
+          <span id="btnUpdateAvailableText">Nova versão!</span>
+        </button>
         <button class="btn-top queue-top-btn" id="btnToggleQueuePanel" title="Abrir ou ocultar a Fila de Importação de vários cartões">
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
             <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
@@ -731,7 +737,7 @@
           <div class="brand-icon"><span class="brand-monogram">EI</span></div>
           <div>
             <h2 style="font-size:19px;">Eder Imports — Descarga</h2>
-            <span class="muted" id="aboutVersionLabel" style="font-size:13px;">Versão 1.5.0 • Ferramenta para Fotógrafos e Videomakers</span>
+            <span class="muted" id="aboutVersionLabel" style="font-size:13px;">Versão 1.6.0 • Ferramenta para Fotógrafos e Videomakers</span>
           </div>
         </div>
         <button class="btn-secondary btn-md" id="btnCloseAbout">Fechar</button>
@@ -741,12 +747,59 @@
         Desenvolvido especialmente para agilizar e trazer segurança nas descargas de cartões de memória no dia a dia de eventos, casamentos e produções.
       </p>
 
+      <div class="about-update-box">
+        <div class="about-update-info">
+          <strong>Atualizações do aplicativo</strong>
+          <span class="muted" id="aboutUpdateStatus">Clique para verificar se existe uma nova versão disponível.</span>
+        </div>
+        <button class="btn-primary-sm" id="btnCheckUpdatesNow">Verificar atualizações</button>
+      </div>
+
       <div class="about-contact-cards single-contact">
         <button class="contact-card whatsapp" id="btnAboutWhatsApp">
           <span class="contact-kicker">WHATSAPP • SUPORTE E EQUIPAMENTOS</span>
           <strong class="mono">(65) 98143-9896</strong>
           <span class="contact-cta">Clique para chamar a Eder Imports no WhatsApp →</span>
         </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MODAL 7: AUTO-UPDATE DOWNLOAD & INSTALL -->
+  <div class="modal-backdrop hidden" id="updateModal">
+    <div class="modal-card update-dialog">
+      <div class="modal-head-row">
+        <div>
+          <div class="transfer-kicker" style="margin-bottom:4px;">ATUALIZAÇÃO DISPONÍVEL</div>
+          <h2 id="updateModalTitle">Nova versão disponível!</h2>
+        </div>
+        <span class="version-pill mono" id="updateVersionDiff">v1.6.0 → v1.7.0</span>
+      </div>
+
+      <div class="update-notes-box">
+        <div class="micro-label" style="margin-bottom:6px;">O QUE HÁ DE NOVO</div>
+        <ul class="update-notes-list" id="updateNotesList"></ul>
+      </div>
+
+      <div class="update-progress-wrap hidden" id="updateProgressWrap">
+        <div class="update-progress-top">
+          <span id="updateProgressLabel">Baixando instalador...</span>
+          <strong class="mono" id="updateProgressPct">0%</strong>
+        </div>
+        <div class="win-progress-track">
+          <div class="win-progress-fill" id="updateProgressBar" style="width: 0%"></div>
+        </div>
+        <div class="mono muted" style="font-size:12px;margin-top:6px;" id="updateProgressBytes">0 MB / 0 MB</div>
+      </div>
+
+      <div class="update-status-msg hidden" id="updateStatusMsg"></div>
+
+      <div class="update-actions">
+        <button class="btn-primary btn-lg" id="btnDownloadAndInstallUpdate">⬇ Atualizar agora</button>
+        <div class="update-secondary-row">
+          <button class="btn-secondary btn-md" id="btnOpenUpdatePage">Abrir página de download</button>
+          <button class="btn-secondary btn-md" id="btnCloseUpdateModal">Depois</button>
+        </div>
       </div>
     </div>
   </div>

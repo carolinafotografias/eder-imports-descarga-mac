@@ -3001,3 +3001,115 @@ body.minimal-mode .modal-backdrop {
   border: 1px solid rgba(56, 189, 248, 0.45);
   white-space: nowrap;
 }
+
+/* ---- Built-in Auto-Updater UI (v1.6.0) ---- */
+.update-top-btn {
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.28), rgba(22, 163, 74, 0.22));
+  border-color: rgba(74, 222, 128, 0.72);
+  color: #dcfce7;
+  box-shadow: 0 0 14px rgba(34, 197, 94, 0.28);
+  animation: updatePulse 2.4s ease-in-out infinite;
+}
+.update-top-btn:hover {
+  background: linear-gradient(180deg, rgba(34, 197, 94, 0.42), rgba(22, 163, 74, 0.34));
+  color: #fff;
+}
+
+@keyframes updatePulse {
+  0%, 100% { box-shadow: 0 0 10px rgba(34, 197, 94, 0.25); }
+  50% { box-shadow: 0 0 20px rgba(74, 222, 128, 0.55); }
+}
+
+.about-update-box {
+  background: #1a1e29;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  padding: 13px 15px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 16px;
+}
+
+.about-update-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.about-update-info strong {
+  color: #fff;
+  font-size: 14px;
+}
+
+.update-dialog {
+  width: min(560px, 94vw);
+}
+
+.update-notes-box {
+  background: #171921;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 14px 16px;
+  margin: 14px 0 16px;
+}
+
+.update-notes-list {
+  margin: 0;
+  padding-left: 18px;
+  color: #e2e8f0;
+  font-size: 13.5px;
+  line-height: 1.55;
+}
+
+.update-notes-list li {
+  margin-bottom: 4px;
+}
+
+.update-progress-wrap {
+  background: #171921;
+  border: 1px solid rgba(59, 130, 246, 0.4);
+  border-radius: 10px;
+  padding: 13px 15px;
+  margin-bottom: 14px;
+}
+
+.update-progress-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 13.5px;
+  margin-bottom: 8px;
+  color: #fff;
+}
+
+.update-status-msg {
+  padding: 10px 13px;
+  border-radius: 9px;
+  font-size: 13.5px;
+  font-weight: 600;
+  margin-bottom: 14px;
+  background: rgba(34, 197, 94, 0.14);
+  border: 1px solid rgba(34, 197, 94, 0.45);
+  color: #bbf7d0;
+}
+.update-status-msg.err {
+  background: rgba(239, 68, 68, 0.16);
+  border-color: rgba(239, 68, 68, 0.45);
+  color: #fecaca;
+}
+
+.update-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.update-secondary-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}

@@ -23,6 +23,7 @@ from core.drive_monitor import DriveInfo, DriveMonitor, eject_drive, get_disk_sp
 from core.queue_manager import ImportQueueManager
 from core.scanner import ScanResult, scan_source, summarize_files_by_filter
 from core.state import StateManager, get_config_dir
+from core.updater import UpdateDownloader, check_for_updates
 from core.voice import VoiceManager
 
 if getattr(sys, "frozen", False):
@@ -66,6 +67,12 @@ class EderImportsMacAPI:
             on_queue_complete=self._handle_queue_complete,
         )
         self.drive_monitor = DriveMonitor(on_change=self._handle_drives_changed, interval=1.5)
+        self.latest_update_info: dict[str, Any] | None = None
+        self.updater = UpdateDownloader(
+            on_progress=self._handle_update_progress,
+            on_done=self._handle_update_done,
+            on_request_close=lambda: self.window_close(),
+        )
 
         self._is_maximized = False
         self._is_minimal = False
@@ -162,6 +169,12 @@ class EderImportsMacAPI:
         if summary.get("all_ok") and not summary.get("cancelled"):
             self.voice.play("transfer_complete")
         self._emit_js("onQueueComplete", summary)
+
+    def _handle_update_progress(self, data: dict[str, Any]) -> None:
+        self._emit_js("onUpdateProgress", data)
+
+    def _handle_update_done(self, data: dict[str, Any]) -> None:
+        self._emit_js("onUpdateDone", data)
 
     # ---------- Window Control Methods (4-button custom bar + Top-Left Minimalist Mode) ----------
 
@@ -518,6 +531,31 @@ class EderImportsMacAPI:
 
     def queue_retry_missing(self) -> dict[str, Any]:
         return self.queue_mgr.retry_missing()
+
+    # ---------- Auto-Update Methods callable from JS ----------
+
+    def check_for_updates(self, silent: bool = False) -> dict[str, Any]:
+        info = check_for_updates(APP_VERSION)
+        if info.get("ok"):
+            self.latest_update_info = info
+        info["silent"] = bool(silent)
+        return info
+
+    def start_update_download(self) -> dict[str, Any]:
+        if not self.latest_update_info or not self.latest_update_info.get("download_url"):
+            info = check_for_updates(APP_VERSION)
+            if not info.get("ok") or not info.get("download_url"):
+                return {"ok": False, "error": "Não foi possível obter o link de atualização."}
+            self.latest_update_info = info
+        return self.updater.start_download(
+            download_url=str(self.latest_update_info["download_url"]),
+            filename=str(self.latest_update_info.get("download_filename") or "EderImports_Descarga_Mac.dmg"),
+            auto_launch=True,
+        )
+
+    def cancel_update_download(self) -> dict[str, Any]:
+        self.updater.cancel()
+        return {"ok": True}
 
 
 def main() -> None:

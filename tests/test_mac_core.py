@@ -30,7 +30,7 @@ from core.state import StateManager
 
 class MacCoreTests(unittest.TestCase):
     def test_version_and_main_import(self) -> None:
-        self.assertEqual(APP_VERSION, "1.5.0")
+        self.assertEqual(APP_VERSION, "1.6.0")
         import main  # noqa: F401
 
     def test_parse_diskutil_external_sd_and_internal_apfs(self) -> None:

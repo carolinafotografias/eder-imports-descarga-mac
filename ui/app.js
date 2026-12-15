@@ -1,7 +1,7 @@
 /* Eder Imports — Descarga Frontend Controller v1.3.0 (pywebview bridge) */
 
 const AppState = {
-  version: "1.5.0",
+  version: "1.6.0",
   drives: [],
   activeSourcePath: "",
   activeSourceLabel: "",
@@ -61,6 +61,9 @@ const AppState = {
 
   // Minimalist Mode state
   isMinimalMode: false,
+  // Auto-updater state
+  updateInfo: null,
+  isDownloadingUpdate: false,
   miniState: {
     mode: "idle", // idle | single | queue | done_single | done_queue
     title: "Eder Imports • Descarga",
@@ -233,6 +236,10 @@ async function initApp() {
       await selectSource(firstCard.path, firstCard.label, true, firstCard.path);
     }
     syncMiniIdleState();
+    // Silently check for updates in background 2.5s after launch (zero offline delay!)
+    setTimeout(() => {
+      checkForUpdates(true);
+    }, 2500);
   } catch (err) {
     showBanner(`Erro ao inicializar aplicativo: ${err}`, true);
   }
@@ -1792,6 +1799,104 @@ window.onTransferComplete = async function (report) {
   }
 };
 
+/* ---------------- Built-in Auto-Updater ---------------- */
+
+function openUpdateModal(info) {
+  if (!info) return;
+  AppState.updateInfo = info;
+  $("aboutModal").classList.add("hidden");
+  $("updateModalTitle").textContent = `Nova versão v${info.latest_version} disponível!`;
+  $("updateVersionDiff").textContent = `v${AppState.version.split(" ")[0]} → v${info.latest_version}`;
+
+  const notesList = $("updateNotesList");
+  notesList.innerHTML = "";
+  const notes = info.release_notes && info.release_notes.length > 0
+    ? info.release_notes
+    : ["Melhorias de desempenho, estabilidade e novos recursos."];
+  notes.forEach((n) => {
+    const li = document.createElement("li");
+    li.textContent = n;
+    notesList.appendChild(li);
+  });
+
+  $("updateProgressWrap").classList.add("hidden");
+  $("updateStatusMsg").classList.add("hidden");
+  $("btnDownloadAndInstallUpdate").disabled = false;
+  $("btnDownloadAndInstallUpdate").textContent = "⬇ Atualizar agora";
+  $("btnCloseUpdateModal").textContent = "Depois";
+  $("updateModal").classList.remove("hidden");
+}
+
+async function checkForUpdates(silent = false) {
+  if (!api() || !api().check_for_updates) return;
+  const statusEl = $("aboutUpdateStatus");
+  const checkBtn = $("btnCheckUpdatesNow");
+  if (!silent) {
+    if (checkBtn) checkBtn.disabled = true;
+    if (statusEl) statusEl.textContent = "Verificando atualizações...";
+  }
+  try {
+    const info = await api().check_for_updates(Boolean(silent));
+    if (!info || !info.ok) {
+      if (!silent && statusEl) {
+        statusEl.textContent = (info && info.error) || "Sem conexão com a internet no momento.";
+      }
+      return;
+    }
+    AppState.updateInfo = info;
+    if (info.has_update) {
+      const topBtn = $("btnUpdateAvailable");
+      if (topBtn) {
+        $("btnUpdateAvailableText").textContent = `Nova v${info.latest_version}`;
+        topBtn.classList.remove("hidden");
+      }
+      if (statusEl) {
+        statusEl.textContent = `⬆ Nova versão v${info.latest_version} disponível!`;
+      }
+      if (!silent) {
+        openUpdateModal(info);
+      }
+    } else if (!silent && statusEl) {
+      statusEl.textContent = `✓ Você já está na versão mais recente (v${AppState.version.split(" ")[0]}).`;
+    }
+  } catch (_) {
+    if (!silent && statusEl) {
+      statusEl.textContent = "Não foi possível verificar atualizações agora.";
+    }
+  } finally {
+    if (!silent && checkBtn) checkBtn.disabled = false;
+  }
+}
+
+window.onUpdateProgress = function (data) {
+  $("updateProgressWrap").classList.remove("hidden");
+  const pct = Math.round(data.percent || 0);
+  $("updateProgressPct").textContent = `${pct}%`;
+  $("updateProgressBar").style.width = `${Math.min(100, pct)}%`;
+  const dl = formatBytes(data.bytes_downloaded || 0);
+  const tot = data.total_bytes ? formatBytes(data.total_bytes) : "calculando...";
+  $("updateProgressBytes").textContent = `${dl} / ${tot}`;
+};
+
+window.onUpdateDone = function (data) {
+  AppState.isDownloadingUpdate = false;
+  const msg = $("updateStatusMsg");
+  msg.classList.remove("hidden", "err");
+  if (data && data.ok) {
+    $("updateProgressLabel").textContent = "Download concluído!";
+    $("updateProgressPct").textContent = "100%";
+    $("updateProgressBar").style.width = "100%";
+    msg.textContent = "✓ Instalador aberto! Siga a tela de instalação para concluir a atualização.";
+    $("btnCloseUpdateModal").textContent = "Fechar";
+  } else {
+    msg.classList.add("err");
+    msg.textContent = (data && data.error) || "Falha ao baixar atualização. Use 'Abrir página de download'.";
+    $("btnDownloadAndInstallUpdate").disabled = false;
+    $("btnDownloadAndInstallUpdate").textContent = "⬇ Tentar novamente";
+    $("btnCloseUpdateModal").textContent = "Fechar";
+  }
+};
+
 /* ---------------- History Modal ---------------- */
 
 function renderHistoryCount() {
@@ -2192,12 +2297,53 @@ function bindEvents() {
     }
   });
 
-  // Credits & About modal (WhatsApp only)
+  // Credits & About modal (WhatsApp only) + Auto-Updater controls
   const openWhatsApp = () => api().open_external_url("https://wa.me/5565981439896");
   $("btnFooterWhatsApp").addEventListener("click", openWhatsApp);
   $("btnAboutWhatsApp").addEventListener("click", openWhatsApp);
   $("btnOpenAbout").addEventListener("click", () => $("aboutModal").classList.remove("hidden"));
   $("btnCloseAbout").addEventListener("click", () => $("aboutModal").classList.add("hidden"));
+
+  $("btnUpdateAvailable").addEventListener("click", () => {
+    if (AppState.updateInfo) openUpdateModal(AppState.updateInfo);
+    else checkForUpdates(false);
+  });
+  $("btnCheckUpdatesNow").addEventListener("click", () => checkForUpdates(false));
+  $("btnDownloadAndInstallUpdate").addEventListener("click", async () => {
+    if (AppState.isDownloadingUpdate) return;
+    AppState.isDownloadingUpdate = true;
+    $("btnDownloadAndInstallUpdate").disabled = true;
+    $("btnDownloadAndInstallUpdate").textContent = "Baixando atualização...";
+    $("updateProgressWrap").classList.remove("hidden");
+    $("updateProgressLabel").textContent = "Baixando instalador...";
+    $("updateProgressPct").textContent = "0%";
+    $("updateProgressBar").style.width = "0%";
+    $("updateStatusMsg").classList.add("hidden");
+    $("btnCloseUpdateModal").textContent = "Cancelar download";
+
+    const res = await api().start_update_download();
+    if (!res || !res.ok) {
+      AppState.isDownloadingUpdate = false;
+      const msg = $("updateStatusMsg");
+      msg.classList.remove("hidden");
+      msg.classList.add("err");
+      msg.textContent = (res && res.error) || "Não foi possível iniciar o download.";
+      $("btnDownloadAndInstallUpdate").disabled = false;
+      $("btnDownloadAndInstallUpdate").textContent = "⬇ Atualizar agora";
+      $("btnCloseUpdateModal").textContent = "Fechar";
+    }
+  });
+  $("btnOpenUpdatePage").addEventListener("click", () => {
+    const url = (AppState.updateInfo && AppState.updateInfo.page_url) || "https://www.carolinafotografias.com.br/descarga";
+    api().open_external_url(url);
+  });
+  $("btnCloseUpdateModal").addEventListener("click", async () => {
+    if (AppState.isDownloadingUpdate) {
+      await api().cancel_update_download();
+      AppState.isDownloadingUpdate = false;
+    }
+    $("updateModal").classList.add("hidden");
+  });
 
   // Date range inputs
   const onDateRangeChange = () => {
