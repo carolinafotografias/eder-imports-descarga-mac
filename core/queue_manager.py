@@ -735,7 +735,8 @@ class ImportQueueManager:
                 self._active_job = None
 
     def _finalize_and_emit_complete(self, queue_start: float, cancelled: bool) -> None:
-        elapsed = round(max(0.001, time.perf_counter() - queue_start), 2)
+        raw_elapsed = max(0.001, time.perf_counter() - queue_start)
+        elapsed = round(raw_elapsed, 2)
         with self._lock:
             jobs_out = [j.to_summary_dict() for j in self.jobs]
             total_expected = sum(j.expected_count for j in self.jobs if j.status != "skipped")
@@ -760,7 +761,7 @@ class ImportQueueManager:
             "cancelled": cancelled,
             "all_ok": all_ok,
             "elapsed_seconds": elapsed,
-            "avg_speed_bps": round(total_bytes_verified / elapsed, 1),
+            "avg_speed_bps": round(total_bytes_verified / raw_elapsed, 1),
             "total_jobs": len(jobs_out),
             "done_jobs": sum(1 for j in jobs_out if j["status"] == "done"),
             "expected_count": total_expected,
