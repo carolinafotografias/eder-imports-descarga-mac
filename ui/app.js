@@ -1,7 +1,7 @@
 /* Eder Imports — Descarga Frontend Controller v1.3.0 (pywebview bridge) */
 
 const AppState = {
-  version: "1.6.0",
+  version: "1.7.0",
   drives: [],
   activeSourcePath: "",
   activeSourceLabel: "",
@@ -61,6 +61,7 @@ const AppState = {
 
   // Minimalist Mode state
   isMinimalMode: false,
+  isTogglingMinimal: false,
   // Auto-updater state
   updateInfo: null,
   isDownloadingUpdate: false,
@@ -378,25 +379,47 @@ function renderMiniModeUI() {
 }
 
 async function enterMinimalMode() {
-  if (AppState.isMinimalMode || !api()) return;
-  AppState.isMinimalMode = true;
-  document.body.classList.add("minimal-mode");
-  $("miniModeShell").classList.remove("hidden");
-  renderMiniModeUI();
-  await api().set_minimal_mode(true);
+  if (AppState.isTogglingMinimal || AppState.isMinimalMode || !api()) return;
+  AppState.isTogglingMinimal = true;
+  try {
+    AppState.isMinimalMode = true;
+    document.body.classList.add("minimal-mode");
+    $("miniModeShell").classList.remove("hidden");
+    renderMiniModeUI();
+    await api().set_minimal_mode(true);
+  } catch (_) {
+    // Keep UI consistent if bridge call fails
+  } finally {
+    AppState.isTogglingMinimal = false;
+  }
 }
 
 async function exitMinimalMode() {
-  if (!AppState.isMinimalMode || !api()) return;
-  AppState.isMinimalMode = false;
-  await api().set_minimal_mode(false);
-  $("miniModeShell").classList.add("hidden");
-  document.body.classList.remove("minimal-mode");
-  if (AppState.isTransferring) {
-    requestAnimationFrame(() => drawSpeedChart("speedChartCanvas", AppState.speedSamples, AppState.peakSpeedMBs, AppState.isPaused));
-  }
-  if (AppState.queue.running && !AppState.queueModalMinimizedForAdd) {
-    requestAnimationFrame(() => drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused));
+  if (AppState.isTogglingMinimal || !api()) return;
+  if (!AppState.isMinimalMode && !document.body.classList.contains("minimal-mode")) return;
+  AppState.isTogglingMinimal = true;
+  try {
+    AppState.isMinimalMode = false;
+    $("miniModeShell").classList.add("hidden");
+    document.body.classList.remove("minimal-mode");
+    await api().set_minimal_mode(false);
+    const redraw = () => {
+      if (AppState.isTransferring) {
+        drawSpeedChart("speedChartCanvas", AppState.speedSamples, AppState.peakSpeedMBs, AppState.isPaused);
+      }
+      if (AppState.queue.running && !AppState.queueModalMinimizedForAdd) {
+        renderQueueExecJobsList(AppState.queue.jobs || []);
+        drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused);
+      }
+    };
+    requestAnimationFrame(redraw);
+    setTimeout(redraw, 140);
+  } catch (_) {
+    AppState.isMinimalMode = false;
+    $("miniModeShell").classList.add("hidden");
+    document.body.classList.remove("minimal-mode");
+  } finally {
+    AppState.isTogglingMinimal = false;
   }
 }
 
@@ -1292,9 +1315,11 @@ window.onQueueProgress = function (data) {
   $("qCurrentDest").textContent = data.current_dest || "—";
   $("btnQueuePauseResume").textContent = data.paused ? "Continuar" : "Pausar";
 
-  renderQueueExecJobsList(data.queue_jobs || []);
-  if (!AppState.queueModalMinimizedForAdd && !AppState.isMinimalMode) {
-    drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused);
+  if (!AppState.isMinimalMode) {
+    renderQueueExecJobsList(data.queue_jobs || []);
+    if (!AppState.queueModalMinimizedForAdd) {
+      drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused);
+    }
   }
 
   // Update live top banner when user minimized queue modal to add another card
@@ -1968,7 +1993,14 @@ function bindEvents() {
   $("winTitlebarDrag").addEventListener("dblclick", () => api().window_toggle_maximize());
 
   // Minimalist Mode restore & quick eject
+  $("btnMiniExpand").addEventListener("mousedown", (e) => {
+    e.stopPropagation();
+  });
   $("btnMiniExpand").addEventListener("click", (e) => {
+    e.stopPropagation();
+    exitMinimalMode();
+  });
+  $("miniDragHeader").addEventListener("dblclick", (e) => {
     e.stopPropagation();
     exitMinimalMode();
   });

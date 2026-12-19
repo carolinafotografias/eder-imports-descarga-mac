@@ -2254,6 +2254,8 @@ body.minimal-mode .modal-backdrop {
   gap: 8px;
   min-width: 0;
   flex: 1;
+  height: 100%;
+  cursor: grab;
 }
 
 .mini-monogram {

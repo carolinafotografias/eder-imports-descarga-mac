@@ -6,7 +6,9 @@ import json
 import os
 import subprocess
 import sys
+import threading
 import time
+from collections import deque
 from pathlib import Path
 from typing import Any
 
@@ -38,6 +40,79 @@ SOUNDS_DIR = (RESOURCES_DIR / "sounds") if (RESOURCES_DIR / "sounds").exists() e
 
 MINI_WIDTH = 372
 MINI_HEIGHT = 172
+
+
+class _JsEventDispatcher:
+    """Non-blocking, coalescing Python -> JS event dispatcher so transfer threads never block on UI."""
+
+    _COALESCE_EVENTS = frozenset({"onTransferProgress", "onQueueProgress", "onUpdateProgress"})
+    _TERMINAL_CLEARS = {
+        "onTransferComplete": "onTransferProgress",
+        "onQueueComplete": "onQueueProgress",
+        "onUpdateDone": "onUpdateProgress",
+    }
+
+    def __init__(self) -> None:
+        self._window: webview.Window | None = None
+        self._cond = threading.Condition()
+        self._coalesced: dict[str, dict[str, Any]] = {}
+        self._fifo: deque[tuple[str, dict[str, Any]]] = deque()
+        self._stopped = False
+        self._thread = threading.Thread(
+            target=self._run_loop,
+            daemon=True,
+            name="EderImportsMacUIEvents",
+        )
+        self._thread.start()
+
+    def attach_window(self, window: webview.Window) -> None:
+        with self._cond:
+            self._window = window
+            self._cond.notify_all()
+
+    def stop(self) -> None:
+        with self._cond:
+            self._stopped = True
+            self._coalesced.clear()
+            self._fifo.clear()
+            self._cond.notify_all()
+
+    def emit(self, fn_name: str, payload: dict[str, Any]) -> None:
+        with self._cond:
+            if self._stopped:
+                return
+            if fn_name in self._COALESCE_EVENTS:
+                self._coalesced[fn_name] = payload
+            else:
+                clear_key = self._TERMINAL_CLEARS.get(fn_name)
+                if clear_key:
+                    self._coalesced.pop(clear_key, None)
+                self._fifo.append((fn_name, payload))
+            self._cond.notify()
+
+    def _run_loop(self) -> None:
+        while True:
+            with self._cond:
+                while not self._stopped and not self._coalesced and not self._fifo:
+                    self._cond.wait(timeout=0.5)
+                if self._stopped:
+                    return
+                window = self._window
+                if self._coalesced:
+                    fn_name, payload = self._coalesced.popitem()
+                elif self._fifo:
+                    fn_name, payload = self._fifo.popleft()
+                else:
+                    continue
+
+            if window is None:
+                continue
+
+            try:
+                encoded = json.dumps(payload, ensure_ascii=False)
+                window.evaluate_js(f"try{{window.{fn_name}&&window.{fn_name}({encoded});}}catch(_e){{}}")
+            except Exception:
+                pass
 
 
 class EderImportsMacAPI:
@@ -74,15 +149,19 @@ class EderImportsMacAPI:
             on_request_close=lambda: self.window_close(),
         )
 
+        self._js_dispatcher = _JsEventDispatcher()
+        self._win_lock = threading.Lock()
         self._is_maximized = False
         self._is_minimal = False
         self._saved_geom: tuple[int, int, int, int, bool] | None = None
 
     def attach_window(self, window: webview.Window) -> None:
         self.window = window
+        self._js_dispatcher.attach_window(window)
         self.drive_monitor.start()
 
     def shutdown(self) -> None:
+        self._js_dispatcher.stop()
         self.drive_monitor.stop()
         if self.runner.is_running:
             self.runner.cancel()
@@ -93,11 +172,7 @@ class EderImportsMacAPI:
     def _emit_js(self, fn_name: str, payload: dict[str, Any]) -> None:
         if not self.window:
             return
-        try:
-            encoded = json.dumps(payload, ensure_ascii=False)
-            self.window.evaluate_js(f"window.{fn_name} && window.{fn_name}({encoded})")
-        except Exception:
-            pass
+        self._js_dispatcher.emit(fn_name, payload)
 
     def _handle_drives_changed(
         self,
@@ -215,55 +290,57 @@ class EderImportsMacAPI:
         if not self.window:
             return {"ok": False}
         enabled = bool(enabled)
-        if enabled == self._is_minimal:
-            return {"ok": True, "minimal": self._is_minimal}
+        with self._win_lock:
+            if enabled and self._is_minimal:
+                return {"ok": True, "minimal": self._is_minimal}
 
-        try:
-            if enabled:
-                was_max = self._is_maximized
-                if was_max:
-                    self.window.restore()
-                    self._is_maximized = False
-                    time.sleep(0.05)
-
-                cur_x = int(getattr(self.window, "x", 80) or 80)
-                cur_y = int(getattr(self.window, "y", 60) or 60)
-                cur_w = int(getattr(self.window, "width", 1280) or 1280)
-                cur_h = int(getattr(self.window, "height", 830) or 830)
-                self._saved_geom = (cur_x, cur_y, cur_w, cur_h, was_max)
-
-                # Dock cleanly at top-left below macOS menu bar
-                self.window.move(16, 44)
-                self.window.resize(MINI_WIDTH, MINI_HEIGHT)
-                self.window.move(16, 44)
-                self.window.on_top = True
-                self._is_minimal = True
-            else:
-                self.window.on_top = False
-                self._is_minimal = False
-                geom = self._saved_geom
-                self._saved_geom = None
-                if geom:
-                    sx, sy, sw, sh, was_max = geom
-                    safe_w = max(1180, sw)
-                    safe_h = max(760, sh)
-                    safe_x = sx if (0 <= sx <= 1400) else 60
-                    safe_y = sy if (30 <= sy <= 700) else 50
+            try:
+                if enabled:
+                    was_max = self._is_maximized
                     if was_max:
-                        self.window.resize(safe_w, safe_h)
-                        self.window.move(safe_x, safe_y)
-                        self.window.maximize()
-                        self._is_maximized = True
-                    else:
-                        self.window.resize(safe_w, safe_h)
-                        self.window.move(safe_x, safe_y)
-                else:
-                    self.window.resize(1280, 830)
-                    self.window.move(60, 50)
+                        self.window.restore()
+                        self._is_maximized = False
+                        time.sleep(0.05)
 
-            return {"ok": True, "minimal": self._is_minimal, "maximized": self._is_maximized}
-        except Exception as exc:
-            return {"ok": False, "error": str(exc), "minimal": self._is_minimal}
+                    cur_x = int(getattr(self.window, "x", 80) or 80)
+                    cur_y = int(getattr(self.window, "y", 60) or 60)
+                    cur_w = int(getattr(self.window, "width", 1280) or 1280)
+                    cur_h = int(getattr(self.window, "height", 830) or 830)
+                    if cur_w >= 600:
+                        self._saved_geom = (cur_x, cur_y, cur_w, cur_h, was_max)
+
+                    # Dock cleanly at top-left below macOS menu bar
+                    self.window.move(16, 44)
+                    self.window.resize(MINI_WIDTH, MINI_HEIGHT)
+                    self.window.move(16, 44)
+                    self.window.on_top = True
+                    self._is_minimal = True
+                else:
+                    self.window.on_top = False
+                    self._is_minimal = False
+                    geom = self._saved_geom
+                    self._saved_geom = None
+                    if geom:
+                        sx, sy, sw, sh, was_max = geom
+                        safe_w = max(1180, sw)
+                        safe_h = max(760, sh)
+                        safe_x = sx if (0 <= sx <= 1400) else 60
+                        safe_y = sy if (30 <= sy <= 700) else 50
+                        if was_max:
+                            self.window.resize(safe_w, safe_h)
+                            self.window.move(safe_x, safe_y)
+                            self.window.maximize()
+                            self._is_maximized = True
+                        else:
+                            self.window.resize(safe_w, safe_h)
+                            self.window.move(safe_x, safe_y)
+                    else:
+                        self.window.resize(1280, 830)
+                        self.window.move(60, 50)
+
+                return {"ok": True, "minimal": self._is_minimal, "maximized": self._is_maximized}
+            except Exception as exc:
+                return {"ok": False, "error": str(exc), "minimal": self._is_minimal}
 
     # ---------- Methods callable from JS ----------
 
