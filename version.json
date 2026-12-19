@@ -1,19 +1,18 @@
 {
-  "version": "1.6.0",
-  "released_at": "2026-12-15",
+  "version": "1.7.0",
+  "released_at": "2026-12-19",
   "notes": [
+    "Correção definitiva do travamento ao expandir o Modo Minimalista durante transferências longas",
+    "Despachante assíncrono de eventos da interface: a cópia de arquivos nunca mais bloqueia ao mover, minimizar ou redimensionar a janela",
+    "Botão expandir do Modo Minimalista separado da área de arraste + duplo clique na barra para expandir",
     "Atualização automática integrada dentro do aplicativo (botão Atualizar agora em 1 clique)",
-    "Nome sugerido na renomeação sincronizado automaticamente com a pasta de destino",
-    "Reconhecimento direto de câmeras plugadas via cabo USB (MTP/PTP e MSC)",
-    "Fila de importação de vários cartões com previsão e recálculo automático de numeração",
-    "Modo Minimalista no canto superior esquerdo (compatível com múltiplos monitores e DPI)",
-    "Botão grande de Ejetar Cartão direto na tela de transferência concluída"
+    "Reconhecimento direto de câmeras USB (MTP/PTP e MSC) e fila de vários cartões com previsão de numeração"
   ],
-  "windows_url": "https://github.com/carolinafotografias/eder-imports-descarga-mac/releases/download/v1.6.0/EderImports_Descarga_v1.6.0_Setup.exe",
-  "windows_filename": "EderImports_Descarga_v1.6.0_Setup.exe",
-  "mac_arm64_url": "https://github.com/carolinafotografias/eder-imports-descarga-mac/releases/download/v1.6.0/EderImports_Descarga_v1.6.0_Mac_arm64.dmg",
-  "mac_arm64_filename": "EderImports_Descarga_v1.6.0_Mac_arm64.dmg",
-  "mac_x86_64_url": "https://github.com/carolinafotografias/eder-imports-descarga-mac/releases/download/v1.6.0/EderImports_Descarga_v1.6.0_Mac_x86_64.dmg",
-  "mac_x86_64_filename": "EderImports_Descarga_v1.6.0_Mac_x86_64.dmg",
+  "windows_url": "https://github.com/carolinafotografias/eder-imports-descarga-mac/releases/download/v1.7.0/EderImports_Descarga_v1.7.0_Setup.exe",
+  "windows_filename": "EderImports_Descarga_v1.7.0_Setup.exe",
+  "mac_arm64_url": "https://github.com/carolinafotografias/eder-imports-descarga-mac/releases/download/v1.7.0/EderImports_Descarga_v1.7.0_Mac_arm64.dmg",
+  "mac_arm64_filename": "EderImports_Descarga_v1.7.0_Mac_arm64.dmg",
+  "mac_x86_64_url": "https://github.com/carolinafotografias/eder-imports-descarga-mac/releases/download/v1.7.0/EderImports_Descarga_v1.7.0_Mac_x86_64.dmg",
+  "mac_x86_64_filename": "EderImports_Descarga_v1.7.0_Mac_x86_64.dmg",
   "page_url": "https://www.carolinafotografias.com.br/descarga"
 }
