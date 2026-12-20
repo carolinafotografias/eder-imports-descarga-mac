@@ -1,12 +1,16 @@
-/* Eder Imports — Descarga Frontend Controller v1.3.0 (pywebview bridge) */
+/* Eder Imports — Descarga (Modo Módulos 4 Etapas + Fila Estilo TeraCopy) */
 
 const AppState = {
-  version: "1.7.0",
+  version: "1.8.0",
+  viewMode: "wizard", // "wizard" | "transfer"
+  currentStep: 1,     // 1 | 2 | 3 | 4
+
   drives: [],
   activeSourcePath: "",
   activeSourceLabel: "",
   activeSourceIsRemovable: false,
   activeSourceDriveLetter: "",
+  isScanning: false,
   scan: null,
   selectedExts: new Set(),
   selectedDates: new Set(),
@@ -35,15 +39,7 @@ const AppState = {
   voiceEnabled: true,
   history: [],
 
-  // Single-card transfer state
-  speedSamples: [],
-  peakSpeedMBs: 0,
-  isTransferring: false,
-  isPaused: false,
-  lastResultDriveLetter: "",
-  lastResultSourceLabel: "",
-
-  // Multi-card queue state
+  // Unified TeraCopy-style Queue state (1 or N transfers)
   queue: {
     running: false,
     paused: false,
@@ -52,23 +48,22 @@ const AppState = {
     jobs: [],
     space: { all_ok: true, total_files: 0, total_bytes: 0, drives: [] },
   },
-  queueDrawerOpen: false,
-  queueModalMinimizedForAdd: false,
-  queueSpeedSamples: [],
-  queuePeakSpeedMBs: 0,
-  lastQueueJobId: "",
+  speedSamples: [],
+  peakSpeedMBs: 0,
+  lastActiveJobId: "",
+  lastProgressData: null,
   lastQueueSummary: null,
 
   // Minimalist Mode state
   isMinimalMode: false,
   isTogglingMinimal: false,
-  // Auto-updater state
+  // Auto-Updater state
   updateInfo: null,
   isDownloadingUpdate: false,
   miniState: {
-    mode: "idle", // idle | single | queue | done_single | done_queue
+    mode: "idle",
     title: "Eder Imports • Descarga",
-    subtitle: "Aguardando transferência...",
+    subtitle: "Pronto para descarregar",
     percent: 0,
     speedText: "Pronto",
     etaText: "Clique para expandir",
@@ -83,6 +78,11 @@ const AppState = {
 };
 
 const MAX_GRAPH_POINTS = 70;
+const $ = (id) => document.getElementById(id);
+
+function api() {
+  return window.pywebview && window.pywebview.api;
+}
 
 /* ---------------- Formatting Helpers ---------------- */
 
@@ -102,9 +102,7 @@ function formatBytes(bytes) {
 
 function formatSpeed(bps) {
   const mbs = (bps || 0) / (1024 * 1024);
-  if (mbs >= 1) {
-    return `${mbs.toFixed(mbs >= 100 ? 0 : 1).replace(".", ",")} MB/s`;
-  }
+  if (mbs >= 1) return `${mbs.toFixed(mbs >= 100 ? 0 : 1).replace(".", ",")} MB/s`;
   const kbs = (bps || 0) / 1024;
   return `${kbs.toFixed(0)} KB/s`;
 }
@@ -113,7 +111,7 @@ function formatEta(seconds) {
   if (seconds === null || seconds === undefined || seconds < 0) return "Calculando...";
   const s = Math.ceil(seconds);
   if (s < 5) return "Quase concluído...";
-  if (s < 60) return `Cerca de ${s} segundos`;
+  if (s < 60) return `Cerca de ${s} s`;
   const m = Math.floor(s / 60);
   const remS = s % 60;
   if (m < 60) return remS > 0 ? `${m} min ${remS} s` : `${m} min`;
@@ -170,15 +168,14 @@ function shortFolderName(path) {
 function folderNameAsPrefix(path) {
   const leaf = shortFolderName(path).trim();
   if (!leaf || leaf.endsWith(":")) return "Descarga";
-  const cleaned = sanitizePrefixLive(leaf)
-    .replace(/_+/g, "_")
-    .replace(/^[._]+|[._]+$/g, "");
+  const cleaned = sanitizePrefixLive(leaf).replace(/_+/g, "_").replace(/^[._]+|[._]+$/g, "");
   return cleaned || "Descarga";
 }
 
-/* ---------------- DOM Shortcuts ---------------- */
-
-const $ = (id) => document.getElementById(id);
+function isSameFolder(a, b) {
+  if (!a || !b) return false;
+  return a.trim().replace(/[\\/]+$/, "").toLowerCase() === b.trim().replace(/[\\/]+$/, "").toLowerCase();
+}
 
 function showBanner(message, isWarn = false) {
   const banner = $("eventBanner");
@@ -192,11 +189,7 @@ function hideBanner() {
   $("eventBanner").classList.add("hidden");
 }
 
-/* ---------------- API Bridge ---------------- */
-
-function api() {
-  return window.pywebview && window.pywebview.api;
-}
+/* ---------------- Initialization ---------------- */
 
 async function initApp() {
   try {
@@ -209,15 +202,13 @@ async function initApp() {
 
     applySavedState(boot.state);
     AppState.drives = boot.drives || [];
-    if (boot.queue) {
-      AppState.queue = boot.queue;
-    }
+    if (boot.queue) AppState.queue = boot.queue;
 
     renderDrives();
     renderDestinationUI();
     renderBackupUI();
     renderHistoryCount();
-    renderQueueUI();
+    renderQueueBadgesAndPreQueue();
 
     if (AppState.destination) {
       AppState.destRestoredFromMemory = true;
@@ -229,15 +220,17 @@ async function initApp() {
       await refreshBackupDiskSpace();
     }
 
-    // Automatically select the first detected removable memory card or USB camera
+    // Auto-select first removable card on Step 1 (ready to click Avançar)
     const firstCard = AppState.drives.find((d) => d.is_removable);
     if (firstCard) {
       api().play_voice("card_detected");
-      const isMtp = Boolean(firstCard.path && firstCard.path.startsWith("mtp://"));
       await selectSource(firstCard.path, firstCard.label, true, firstCard.path);
     }
+
+    setViewMode("wizard");
+    goToStep(1);
     syncMiniIdleState();
-    // Silently check for updates in background 2.5s after launch (zero offline delay!)
+    // Silently check for updates in background 2.5s after launch
     setTimeout(() => {
       checkForUpdates(true);
     }, 2500);
@@ -254,7 +247,6 @@ function applySavedState(st) {
   AppState.backupDestination = st.backup_destination || "";
   AppState.autoEject = Boolean(st.auto_eject);
   AppState.renameEnabled = Boolean(st.rename_enabled);
-  // Always default rename prefix to the current destination folder name so old job names never leak in!
   AppState.renamePrefix = AppState.destination
     ? folderNameAsPrefix(AppState.destination)
     : sanitizePrefixLive(st.rename_prefix || "Descarga") || "Descarga";
@@ -265,9 +257,7 @@ function applySavedState(st) {
 
   const key = normalizePrefixKey(AppState.renamePrefix);
   const rememberedSeq = key && AppState.prefixSequences[key];
-  AppState.renameStartNumber = rememberedSeq
-    ? Number(rememberedSeq)
-    : Number(st.rename_start_number) || 1;
+  AppState.renameStartNumber = rememberedSeq ? Number(rememberedSeq) : Number(st.rename_start_number) || 1;
   AppState.renameManualOverride = false;
 
   $("chkBackupEnabled").checked = AppState.backupEnabled;
@@ -284,9 +274,8 @@ function applySavedState(st) {
 function renderAutoEjectButton() {
   const btn = $("btnToggleAutoEject");
   if (!btn) return;
-  const on = AppState.autoEject;
-  btn.classList.toggle("active", on);
-  $("autoEjectBtnLabel").textContent = on ? "Auto-ejetar: ON" : "Auto-ejetar";
+  btn.classList.toggle("active", AppState.autoEject);
+  $("autoEjectBtnLabel").textContent = AppState.autoEject ? "Auto-ejetar: ON" : "Auto-ejetar";
 }
 
 function renderVoiceButton() {
@@ -314,139 +303,238 @@ async function persistSettings() {
   });
 }
 
-/* ---------------- Minimalist Mode (Floating Corner Window) ---------------- */
+/* ---------------- View Switching & 4-Step Wizard Navigation ---------------- */
 
-function syncMiniIdleState() {
-  if (AppState.isTransferring || AppState.queue.running) return;
-  const pend = AppState.queue.pending_count || 0;
-  AppState.miniState = {
-    mode: "idle",
-    title: AppState.activeSourceLabel || "Eder Imports • Descarga",
-    subtitle: pend > 0 ? `${pend} ${pend === 1 ? "cartão" : "cartões"} na fila` : "Pronto para descarregar",
-    percent: 0,
-    speedText: pend > 0 ? `Fila: ${pend}` : "Pronto",
-    etaText: "Clique para expandir",
-    countText: AppState.activeSourceLabel ? "Aguardando início" : "Nenhum cartão selecionado",
-    paused: false,
-    ok: true,
-    doneTitle: "",
-    doneSub: "",
-    ejectDriveId: "",
-    ejectLabel: "",
-  };
-  renderMiniModeUI();
+function setViewMode(mode) {
+  AppState.viewMode = mode;
+  const isTransfer = mode === "transfer";
+  $("wizardView").classList.toggle("hidden", isTransfer);
+  $("transferWorkspaceView").classList.toggle("hidden", !isTransfer);
+
+  // Live strip appears ONLY when in Wizard while a transfer is running in background
+  $("liveQueueStrip").classList.toggle("hidden", !(AppState.queue.running && !isTransfer));
+
+  if (isTransfer) {
+    renderTransferWorkspace();
+    requestAnimationFrame(() => redrawActiveTransferChart());
+  } else {
+    updateWizardNavigation();
+  }
 }
 
-function renderMiniModeUI() {
-  const shell = $("miniModeShell");
-  if (!shell) return;
-  const ms = AppState.miniState;
+function canAdvanceFromStep(step) {
+  if (step === 1) {
+    return Boolean(AppState.activeSourcePath && AppState.scan && !AppState.isScanning && AppState.scan.total_files > 0);
+  }
+  if (step === 2) {
+    const { count } = getSelectedTotals();
+    return count > 0;
+  }
+  if (step === 3) {
+    const { primaryOk, backupOk } = checkSpaceStatus();
+    if (!AppState.destination || !primaryOk) return false;
+    if (AppState.backupEnabled) {
+      if (!AppState.backupDestination) return false;
+      if (isSameFolder(AppState.destination, AppState.backupDestination)) return false;
+      if (!backupOk) return false;
+    }
+    return true;
+  }
+  if (step === 4) {
+    return canAdvanceFromStep(1) && canAdvanceFromStep(2) && canAdvanceFromStep(3);
+  }
+  return false;
+}
 
-  $("miniTitle").textContent = ms.title || "Eder Imports • Descarga";
-  $("miniSubtitle").textContent = ms.subtitle || "";
+function goToStep(step) {
+  const s = Math.max(1, Math.min(4, Number(step) || 1));
+  AppState.currentStep = s;
 
-  const isDone = ms.mode === "done_single" || ms.mode === "done_queue";
-  shell.classList.toggle("done", isDone && ms.ok);
-  shell.classList.toggle("warn", isDone && !ms.ok);
-
-  $("miniProgressView").classList.toggle("hidden", isDone);
-  $("miniDoneView").classList.toggle("hidden", !isDone);
-
-  if (!isDone) {
-    $("miniPct").textContent = `${Math.round(ms.percent || 0)}%`;
-    $("miniSpeed").textContent = ms.speedText || "Pronto";
-    $("miniEta").textContent = ms.etaText || "";
-    const fill = $("miniProgressFill");
-    fill.style.width = `${Math.min(100, Math.max(0, ms.percent || 0))}%`;
-    fill.classList.toggle("paused", Boolean(ms.paused));
-    $("miniCountText").textContent = ms.countText || "";
-  } else {
-    const chk = $("miniDoneIcon");
-    chk.textContent = ms.ok ? "✓" : "!";
-    chk.classList.toggle("warn", !ms.ok);
-    $("miniDoneTitle").textContent = ms.doneTitle || "Descarga concluída!";
-    $("miniDoneSub").textContent = ms.doneSub || "";
-
-    const btnEj = $("btnMiniEject");
-    if (ms.ejectDriveId) {
-      btnEj.classList.remove("hidden");
-      btnEj.disabled = false;
-      $("btnMiniEjectText").textContent = `Ejetar ${ms.ejectLabel || ms.ejectDriveId}`;
-    } else {
-      btnEj.classList.add("hidden");
+  for (let i = 1; i <= 4; i++) {
+    $(`step${i}View`).classList.toggle("hidden", i !== s);
+    const pill = $(`stepPill${i}`);
+    const num = $(`stepNum${i}`);
+    pill.classList.toggle("active", i === s);
+    pill.classList.toggle("done", i < s);
+    num.textContent = i < s ? "✓" : String(i);
+    if (i <= 3) {
+      $(`stepArrow${i}`).classList.toggle("done", i < s);
     }
   }
+
+  if (s === 2) {
+    syncStep2Context();
+  } else if (s === 3) {
+    syncStep3Context();
+    refreshDiskSpace();
+    if (AppState.backupDestination) refreshBackupDiskSpace();
+  } else if (s === 4) {
+    syncStep4Context();
+    refreshSuggestedStartNumber(true);
+  }
+
+  updateWizardNavigation();
 }
 
-async function enterMinimalMode() {
-  if (AppState.isTogglingMinimal || AppState.isMinimalMode || !api()) return;
-  AppState.isTogglingMinimal = true;
-  try {
-    AppState.isMinimalMode = true;
-    document.body.classList.add("minimal-mode");
-    $("miniModeShell").classList.remove("hidden");
-    renderMiniModeUI();
-    await api().set_minimal_mode(true);
-  } catch (_) {
-    // Keep UI consistent if bridge call fails
-  } finally {
-    AppState.isTogglingMinimal = false;
+function syncStep2Context() {
+  const scan = AppState.scan;
+  $("s2OriginPill").textContent = AppState.activeSourceDriveLetter
+    ? `ORIGEM: ${AppState.activeSourceDriveLetter}`
+    : "ORIGEM";
+  $("s2OriginTitle").textContent = AppState.activeSourceLabel || "—";
+  if (scan && (scan.camera_model || scan.photographer)) {
+    const camTxt = [scan.camera_model, scan.photographer].filter(Boolean).join(" • ");
+    $("s2OriginCamera").textContent = `📷 ${camTxt}`;
+    $("s2OriginCamera").classList.remove("hidden");
+    $("s2CamSep").classList.remove("hidden");
+  } else {
+    $("s2OriginCamera").classList.add("hidden");
+    $("s2CamSep").classList.add("hidden");
+  }
+  if (scan) {
+    $("s2OriginStats").textContent = `${scan.total_files} arquivos • ${formatBytes(scan.total_bytes)}`;
   }
 }
 
-async function exitMinimalMode() {
-  if (AppState.isTogglingMinimal || !api()) return;
-  if (!AppState.isMinimalMode && !document.body.classList.contains("minimal-mode")) return;
-  AppState.isTogglingMinimal = true;
-  try {
-    AppState.isMinimalMode = false;
-    $("miniModeShell").classList.add("hidden");
-    document.body.classList.remove("minimal-mode");
-    await api().set_minimal_mode(false);
-    const redraw = () => {
-      if (AppState.isTransferring) {
-        drawSpeedChart("speedChartCanvas", AppState.speedSamples, AppState.peakSpeedMBs, AppState.isPaused);
-      }
-      if (AppState.queue.running && !AppState.queueModalMinimizedForAdd) {
-        renderQueueExecJobsList(AppState.queue.jobs || []);
-        drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused);
-      }
-    };
-    requestAnimationFrame(redraw);
-    setTimeout(redraw, 140);
-  } catch (_) {
-    AppState.isMinimalMode = false;
-    $("miniModeShell").classList.add("hidden");
-    document.body.classList.remove("minimal-mode");
-  } finally {
-    AppState.isTogglingMinimal = false;
+function syncStep3Context() {
+  const { count, bytes } = getSelectedTotals();
+  const exts = Array.from(AppState.selectedExts).slice(0, 4).join(", ");
+  $("s3OriginPill").textContent = AppState.activeSourceLabel || "Origem";
+  $("s3FilesPill").textContent = `${count} arquivos (${exts}) • ${formatBytes(bytes)}`;
+  const camTxt = AppState.scan && AppState.scan.camera_model ? `📷 ${AppState.scan.camera_model}` : "";
+  $("s3MetaRight").textContent = camTxt;
+}
+
+function syncStep4Context() {
+  const { count, bytes } = getSelectedTotals();
+  const exts = Array.from(AppState.selectedExts).slice(0, 4).join(", ");
+  const bkpTag = AppState.backupEnabled && AppState.backupDestination ? " (+ Backup)" : "";
+
+  $("s4OriginPill").textContent = AppState.activeSourceLabel || "Origem";
+  $("s4FilesPill").textContent = `${count} arq • ${formatBytes(bytes)}`;
+  $("s4DestPill").textContent = `→ ${shortFolderName(AppState.destination) || "Destino"}${bkpTag}`;
+  $("s4MetaRight").textContent = AppState.queue.running
+    ? "Será adicionada à fila em execução (TeraCopy)"
+    : "Última etapa antes da descarga";
+
+  $("sumOrigin").textContent = AppState.activeSourceLabel
+    + (AppState.scan && AppState.scan.camera_model ? ` (${AppState.scan.camera_model})` : "");
+  $("sumFiles").textContent = `${count} arquivos (${exts}) • ${formatBytes(bytes)}`;
+  $("sumDest").textContent = AppState.destination || "—";
+  $("sumDest").title = AppState.destination || "";
+  $("sumBackup").textContent = AppState.backupEnabled && AppState.backupDestination
+    ? AppState.backupDestination
+    : "Desativado";
+  $("sumBackup").style.color = AppState.backupEnabled && AppState.backupDestination ? "#86efac" : "#94a3b8";
+  $("sumAutoEject").textContent = AppState.autoEject ? "Ativado (após 100% verificado)" : "Desativado";
+  $("sumAutoEject").style.color = AppState.autoEject ? "#4ade80" : "#94a3b8";
+
+  // Pre-queue button only makes sense when queue isn't already running (otherwise main button already enqueues!)
+  $("btnAddAnotherBeforeStart").classList.toggle("hidden", AppState.queue.running);
+  updateRenamePreview();
+}
+
+function updateWizardNavigation() {
+  const s = AppState.currentStep;
+  const btnBack = $("btnWizardBack");
+  const btnNext = $("btnWizardNext");
+  const titleEl = $("wfCenterTitle");
+  const subEl = $("wfCenterSub");
+
+  // Back button: big red "Voltar" on steps 2, 3, 4; hidden on step 1
+  btnBack.classList.toggle("hidden", s === 1);
+  btnBack.textContent = "Voltar";
+
+  // Next button: big green "Avançar" on steps 1, 2, 3; on step 4 "Iniciar Descarga" (or "Adicionar à Fila")
+  const ok = canAdvanceFromStep(s);
+  btnNext.disabled = !ok;
+  btnNext.classList.remove("queue-mode");
+
+  if (s === 1) {
+    btnNext.textContent = "Avançar";
+    if (AppState.isScanning) {
+      titleEl.textContent = `Lendo ${AppState.activeSourceLabel}...`;
+      subEl.textContent = "Aguarde alguns instantes";
+    } else if (AppState.scan && AppState.activeSourcePath) {
+      titleEl.textContent = `${AppState.activeSourceLabel} selecionado`;
+      subEl.textContent = `${AppState.scan.total_files} arquivos • ${formatBytes(AppState.scan.total_bytes)}`;
+      subEl.style.color = "#93c5fd";
+    } else {
+      titleEl.textContent = AppState.queue.running
+        ? "Escolha o próximo cartão para entrar na fila"
+        : "Selecione um cartão ou câmera para começar";
+      subEl.textContent = "Conecte seu cartão SD, CFexpress ou câmera USB";
+      subEl.style.color = "";
+    }
+  } else if (s === 2) {
+    btnNext.textContent = "Avançar";
+    const { count, bytes } = getSelectedTotals();
+    if (count > 0) {
+      titleEl.textContent = `${count} ${count === 1 ? "arquivo marcado" : "arquivos marcados"} (${AppState.selectedExts.size} ${AppState.selectedExts.size === 1 ? "tipo" : "tipos"})`;
+      subEl.textContent = `Volume total: ${formatBytes(bytes)}`;
+      subEl.style.color = "#4ade80";
+    } else {
+      titleEl.textContent = "Marque ao menos um tipo de arquivo";
+      subEl.textContent = "Selecione os formatos que deseja importar";
+      subEl.style.color = "#f59e0b";
+    }
+  } else if (s === 3) {
+    btnNext.textContent = "Avançar";
+    if (ok) {
+      titleEl.textContent = AppState.backupEnabled ? "Destino + Backup configurados" : "Pasta de destino configurada";
+      subEl.textContent = AppState.backupEnabled
+        ? "✓ Espaço livre confirmado nos 2 discos"
+        : `✓ Espaço livre confirmado em ${shortFolderName(AppState.destination)}`;
+      subEl.style.color = "#86efac";
+    } else {
+      titleEl.textContent = !AppState.destination ? "Escolha a pasta de destino" : "Verifique destino / espaço livre";
+      subEl.textContent = "Clique em ESCOLHER PASTA DE DESTINO acima";
+      subEl.style.color = "#f59e0b";
+    }
+  } else if (s === 4) {
+    const { count, bytes } = getSelectedTotals();
+    const bkpTag = AppState.backupEnabled ? " (+ Backup)" : "";
+    if (AppState.queue.running) {
+      btnNext.textContent = "Adicionar à Fila";
+      btnNext.classList.add("queue-mode");
+      titleEl.textContent = "Pronto para entrar na fila em execução!";
+      subEl.textContent = `${count} arquivos • ${formatBytes(bytes)}${bkpTag}`;
+      subEl.style.color = "#93c5fd";
+    } else {
+      btnNext.textContent = "Iniciar Descarga";
+      titleEl.textContent = "Tudo conferido e pronto!";
+      subEl.textContent = `${count} arquivos • ${formatBytes(bytes)}${bkpTag}`;
+      subEl.style.color = "#86efac";
+    }
   }
 }
 
 /* ---------------- Drives & Hot-Plug ---------------- */
 
-function getQueuePositionForPath(path) {
-  if (!path || !AppState.queue || !AppState.queue.jobs) return 0;
+function getQueueJobForPath(path) {
+  if (!path || !AppState.queue || !AppState.queue.jobs) return null;
   const target = path.toLowerCase().replace(/[\\/]+$/, "");
   const idx = AppState.queue.jobs.findIndex(
     (j) =>
       (j.status === "pending" || j.status === "running") &&
       (j.source_path || "").toLowerCase().replace(/[\\/]+$/, "") === target
   );
-  return idx >= 0 ? idx + 1 : 0;
+  if (idx < 0) return null;
+  return { pos: idx + 1, job: AppState.queue.jobs[idx] };
 }
 
 function renderDrives() {
   const removable = AppState.drives.filter((d) => d.is_removable);
   const fixed = AppState.drives.filter((d) => !d.is_removable);
 
-  $("cardCountBadge").textContent =
-    removable.length === 1 ? "1 cartão" : `${removable.length} cartões`;
+  $("cardCountBadge").textContent = removable.length === 1 ? "1 cartão" : `${removable.length} cartões`;
 
-  if (removable.length > 1) {
-    $("monitorStatusText").textContent = `${removable.length} cartões detectados nos leitores`;
-  } else {
-    $("monitorStatusText").textContent = "Leitor monitorado automaticamente";
+  if (!AppState.queue.running) {
+    $("monitorStatusText").textContent =
+      removable.length > 1
+        ? `${removable.length} cartões detectados nos leitores`
+        : "Leitor monitorado automaticamente";
+    $("monitorPill").classList.remove("running");
   }
 
   const remContainer = $("removableDriveList");
@@ -454,8 +542,9 @@ function renderDrives() {
 
   if (removable.length === 0) {
     remContainer.innerHTML = `
-      <div class="drive-empty-hint">
-        Nenhum cartão ou câmera USB detectado.<br/>Insira o cartão no leitor, plugue a câmera via cabo USB ou escolha uma pasta abaixo.
+      <div class="drive-empty-card">
+        <h3>Nenhum cartão ou câmera USB detectado</h3>
+        <p>Insira seu cartão SD, microSD ou CFexpress no leitor, <strong>ou plugue a câmera direto via cabo USB</strong>. Você também pode escolher uma pasta manualmente abaixo.</p>
       </div>
     `;
   } else {
@@ -473,42 +562,56 @@ function createDriveCard(drive) {
     AppState.activeSourcePath &&
     AppState.activeSourcePath.toLowerCase() === drive.path.toLowerCase();
   const isMtp = Boolean(drive.path && drive.path.startsWith("mtp://"));
-  const qPos = getQueuePositionForPath(drive.path);
-  const badgeHtml =
-    qPos > 0
-      ? `<span class="drive-queue-tag">Na fila #${qPos}</span>`
-      : isMtp || drive.is_camera
-      ? `<span class="camera-usb-tag">CÂMERA USB</span>`
-      : drive.has_dcim
-      ? `<span class="dcim-tag">DCIM</span>`
-      : "";
+  const qMatch = getQueueJobForPath(drive.path);
+
+  let badgeHtml = "";
+  if (qMatch) {
+    const lbl = qMatch.job.status === "running" ? `● EXECUTANDO #${qMatch.pos}` : `NA FILA #${qMatch.pos}`;
+    badgeHtml = `<span class="dc-tag queue">${lbl}</span>`;
+  } else if (isActive) {
+    badgeHtml = `<span class="dc-tag">${drive.has_dcim ? "DCIM • " : ""}SELECIONADO</span>`;
+  } else if (isMtp || drive.is_camera) {
+    badgeHtml = `<span class="dc-tag usb">CÂMERA USB</span>`;
+  } else if (drive.has_dcim) {
+    badgeHtml = `<span class="dc-tag">DCIM</span>`;
+  }
+
   const hasCapacity = Number(drive.total_bytes || 0) > 0;
   el.className = `drive-card${isActive ? " active" : ""}`;
   el.innerHTML = `
-    <div class="drive-card-top">
-      <div class="drive-name-wrap">
-        <span class="drive-letter-pill mono${isMtp ? " usb-pill" : ""}">${escapeHtml(drive.letter)}</span>
-        <span class="drive-label" title="${escapeHtml(drive.label)}">${escapeHtml(drive.label)}</span>
-      </div>
+    <div class="dc-top">
+      <span class="dc-letter mono${isMtp ? " usb" : ""}">${escapeHtml(drive.letter)}</span>
       ${badgeHtml}
+    </div>
+    <div>
+      <div class="dc-name truncate" title="${escapeHtml(drive.label)}">${escapeHtml(drive.label)}</div>
+      <div class="dc-sub">${isMtp ? "Conexão direta via cabo (MTP/PTP)" : escapeHtml(drive.filesystem || "Unidade")}</div>
     </div>
     ${
       hasCapacity
         ? `
-      <div class="drive-mini-bar">
-        <div class="drive-mini-fill ${drive.used_percent > 85 ? "high" : ""}" style="width:${drive.used_percent}%"></div>
+      <div class="bar-track">
+        <div class="bar-fill ${drive.used_percent > 85 ? "high" : ""}" style="width:${drive.used_percent}%"></div>
       </div>
-      <div class="drive-meta-row mono">
+      <div class="dc-meta mono">
         <span>${formatBytes(drive.used_bytes)} usados</span>
         <span>${formatBytes(drive.total_bytes)}</span>
       </div>
     `
-        : `<div class="drive-meta-row mono"><span>Conexão direta via cabo USB</span><span>MTP/PTP</span></div>`
+        : `<div class="dc-meta mono"><span>Conexão USB direta</span><span>Pronta</span></div>`
     }
   `;
+
   el.addEventListener("click", () => {
     selectSource(drive.path, drive.label, drive.is_removable, drive.path);
   });
+
+  el.addEventListener("dblclick", () => {
+    if (isActive && canAdvanceFromStep(1)) {
+      goToStep(2);
+    }
+  });
+
   return el;
 }
 
@@ -522,33 +625,41 @@ window.onDrivesChanged = async function (payload) {
   const removedActive = removed.find(
     (d) => AppState.activeSourcePath && d.path.toLowerCase() === AppState.activeSourcePath.toLowerCase()
   );
-  if (removedActive && !AppState.isTransferring && !AppState.queue.running) {
+  if (removedActive && !AppState.queue.running) {
     AppState.activeSourcePath = "";
+    AppState.activeSourceLabel = "";
+    AppState.activeSourceDriveLetter = "";
+    AppState.activeSourceIsRemovable = false;
     AppState.scan = null;
     AppState.selectedExts.clear();
     renderScanUI();
+    if (AppState.viewMode === "wizard") goToStep(1);
     showBanner(`Cartão ${removedActive.letter} (${removedActive.label}) removido. Pasta de destino mantida.`, true);
   }
 
   const newCard = added.find((d) => d.is_removable) || added.find((d) => d.has_dcim);
   if (newCard) {
     const isMtp = Boolean(newCard.path && newCard.path.startsWith("mtp://"));
-    const dispLabel = newCard.label;
+    const dispLabel = isMtp ? `📷 ${newCard.label}` : `${newCard.letter} ${newCard.label}`;
     const kindText = isMtp || newCard.is_camera ? "Nova câmera USB detectada" : "Novo cartão detectado";
+
     if (AppState.queue.running) {
-      showBanner(`${kindText}: ${dispLabel}. Você pode adicioná-lo à fila em andamento!`);
-    } else if (!AppState.isTransferring) {
-      $("resultModal").classList.add("hidden");
-      const destNote = AppState.destination
-        ? ` — pasta de destino mantida (${AppState.destination})`
-        : "";
-      showBanner(`${kindText}: ${dispLabel}${destNote}`);
-      if (AppState.destination) {
-        $("memoryBadge").classList.remove("hidden");
+      if (AppState.viewMode === "wizard" && AppState.currentStep === 1) {
+        showBanner(`${kindText}: ${dispLabel} — selecione e avance para adicionar à fila!`);
+        await selectSource(newCard.path, newCard.label, newCard.is_removable, newCard.path);
+      } else {
+        showBanner(`${kindText}: ${dispLabel}! Clique em "＋ Adicionar nova descarga na fila" para enfileirar.`);
       }
+    } else {
+      $("resultModal").classList.add("hidden");
+      showBanner(`${kindText}: ${dispLabel}`);
+      if (AppState.destination) $("memoryBadge").classList.remove("hidden");
       AppState.renameManualOverride = false;
       await refreshSuggestedStartNumber(true);
-      await selectSource(newCard.path, dispLabel, newCard.is_removable, newCard.path);
+      await selectSource(newCard.path, newCard.label, newCard.is_removable, newCard.path);
+      if (AppState.viewMode === "wizard" && AppState.currentStep !== 1) {
+        goToStep(1);
+      }
     }
   }
 };
@@ -560,22 +671,20 @@ async function selectSource(path, label, isRemovable = false, driveLetter = "") 
   AppState.activeSourceLabel = label || path;
   AppState.activeSourceIsRemovable = Boolean(isRemovable);
   AppState.activeSourceDriveLetter = driveLetter || "";
+  AppState.isScanning = true;
+  AppState.scan = null;
   renderDrives();
 
-  $("activeSourceBox").classList.remove("hidden");
-  $("activeSourceTitle").textContent = AppState.activeSourceLabel;
-  $("activeSourceMeta").textContent = path.startsWith("mtp://")
-    ? "Lendo arquivos da câmera conectada via USB..."
-    : `Escaneando ${path}...`;
-  $("activeCameraBox").classList.add("hidden");
-  $("emptyState").classList.add("hidden");
-  $("fileTypeList").classList.add("hidden");
-  $("dateFilterBar").classList.add("hidden");
+  $("activeSourceBox").classList.add("hidden");
+  $("step1ScanningBar").classList.remove("hidden");
+  $("step1ScanningText").textContent = path.startsWith("mtp://")
+    ? "Lendo arquivos da câmera conectada via cabo USB..."
+    : `Escaneando ${AppState.activeSourceLabel}...`;
+
   $("scanningState").classList.remove("hidden");
-  $("btnEjectSource").classList.toggle("hidden", !AppState.activeSourceIsRemovable);
-  if (AppState.activeSourceIsRemovable && $("btnEjectSourceText")) {
-    $("btnEjectSourceText").textContent = `Ejetar Cartão (${AppState.activeSourceLabel})`;
-  }
+  $("fileTypeList").classList.add("hidden");
+  $("emptyFilesBox").classList.add("hidden");
+  $("dateFilterBar").classList.add("hidden");
 
   AppState.selectedDates.clear();
   AppState.filterDateFrom = "";
@@ -583,11 +692,11 @@ async function selectSource(path, label, isRemovable = false, driveLetter = "") 
   if ($("filterDateFrom")) $("filterDateFrom").value = "";
   if ($("filterDateTo")) $("filterDateTo").value = "";
 
+  updateWizardNavigation();
+
   try {
     const res = await api().scan_source(path);
-    if (!res.ok) {
-      throw new Error(res.error || "Falha ao ler origem.");
-    }
+    if (!res.ok) throw new Error(res.error || "Falha ao ler origem.");
     AppState.scan = res.scan;
 
     AppState.selectedExts.clear();
@@ -596,6 +705,9 @@ async function selectSource(path, label, isRemovable = false, driveLetter = "") 
     const toSelect = defaultMedia.length > 0 ? defaultMedia : groups;
     toSelect.forEach((g) => AppState.selectedExts.add(g.ext));
 
+    AppState.isScanning = false;
+    $("step1ScanningBar").classList.add("hidden");
+
     renderDateFilterUI();
     renderScanUI();
     AppState.renameManualOverride = false;
@@ -603,10 +715,13 @@ async function selectSource(path, label, isRemovable = false, driveLetter = "") 
     updateRenamePreview();
     updateSpaceCalculation();
     syncMiniIdleState();
+    updateWizardNavigation();
   } catch (err) {
+    AppState.isScanning = false;
+    $("step1ScanningBar").classList.add("hidden");
     $("scanningState").classList.add("hidden");
-    $("emptyState").classList.remove("hidden");
     showBanner(`Não foi possível ler a origem: ${err.message || err}`, true);
+    updateWizardNavigation();
   }
 }
 
@@ -651,11 +766,8 @@ function renderDateFilterUI() {
       AppState.filterDateTo = "";
       $("filterDateFrom").value = "";
       $("filterDateTo").value = "";
-      if (AppState.selectedDates.has(d.date)) {
-        AppState.selectedDates.delete(d.date);
-      } else {
-        AppState.selectedDates.add(d.date);
-      }
+      if (AppState.selectedDates.has(d.date)) AppState.selectedDates.delete(d.date);
+      else AppState.selectedDates.add(d.date);
       applyDateFilter();
     });
     container.appendChild(btn);
@@ -695,6 +807,7 @@ async function applyDateFilter() {
   renderScanUI();
   updateRenamePreview();
   updateSpaceCalculation();
+  updateWizardNavigation();
 }
 
 function renderScanUI() {
@@ -702,36 +815,34 @@ function renderScanUI() {
 
   if (!AppState.scan) {
     $("activeSourceBox").classList.add("hidden");
-    $("activeCameraBox").classList.add("hidden");
-    $("activeSourceTitle").textContent = "Nenhum cartão selecionado";
-    $("activeSourceMeta").textContent = "";
-    $("emptyState").classList.remove("hidden");
-    $("emptyState").querySelector("h2").textContent = "Aguardando Cartão de Memória";
-    $("emptyState").querySelector("p").textContent = "Conecte seu cartão SD, microSD ou CFexpress no leitor. O aplicativo identificará automaticamente os tipos de arquivo e a quantidade de cada um.";
     $("fileTypeList").classList.add("hidden");
     $("dateFilterBar").classList.add("hidden");
-    $("btnEjectSource").classList.add("hidden");
-    updateSelectionSummary();
+    $("emptyFilesBox").classList.remove("hidden");
+    updateWizardNavigation();
     return;
   }
 
   const scan = AppState.scan;
   const isFiltered = hasActiveDateFilter();
-  $("activeSourceBox").classList.remove("hidden");
-  $("activeSourceTitle").textContent = AppState.activeSourceLabel;
-  const filterNote = isFiltered ? " (filtrado por data)" : "";
   const isMtpSrc = Boolean(scan.source_path && scan.source_path.startsWith("mtp://"));
   const srcPretty = isMtpSrc ? "Câmera USB (MTP/PTP)" : scan.source_path;
-  $("activeSourceMeta").textContent = `${srcPretty} • ${scan.total_files} arquivos${filterNote} em ${scan.folder_count} pastas (${formatBytes(scan.total_bytes)})`;
+
+  // Step 1 Selected Card Box
+  $("activeSourceBox").classList.remove("hidden");
+  $("activeSourceTitle").textContent = AppState.activeSourceLabel;
+  $("activeSourceMeta").textContent = `${srcPretty} • ${scan.total_files} arquivos em ${scan.folder_count} pastas (${formatBytes(scan.total_bytes)})`;
+  $("btnEjectSource").classList.toggle("hidden", !AppState.activeSourceIsRemovable);
+  if (AppState.activeSourceIsRemovable) {
+    $("btnEjectSourceText").textContent = `Ejetar Cartão (${shortFolderName(AppState.activeSourceDriveLetter) || AppState.activeSourceLabel})`;
+  }
 
   if (scan.camera_model || scan.photographer) {
-    $("activeCameraModel").textContent = scan.camera_model || "Câmera não identificada";
+    $("activeCameraModel").textContent = `📷 ${scan.camera_model || "Câmera detectada"}`;
     const phEl = $("activePhotographer");
     if (scan.photographer) {
       phEl.textContent = scan.photographer;
       phEl.classList.remove("hidden");
     } else {
-      phEl.textContent = "";
       phEl.classList.add("hidden");
     }
     $("activeCameraBox").classList.remove("hidden");
@@ -739,81 +850,93 @@ function renderScanUI() {
     $("activeCameraBox").classList.add("hidden");
   }
 
+  // Step 2 File Type Rows
+  syncStep2Context();
   const list = $("fileTypeList");
   list.innerHTML = "";
 
   if (!scan.groups || scan.groups.length === 0) {
-    $("emptyState").classList.remove("hidden");
-    if (isFiltered) {
-      $("emptyState").querySelector("h2").textContent = "Nenhum arquivo nesta data";
-      $("emptyState").querySelector("p").textContent = "Não há arquivos no cartão para o período selecionado. Clique em \"Limpar filtro de data\" ou escolha outra data acima.";
-    } else {
-      $("emptyState").querySelector("h2").textContent = "Cartão vazio";
-      $("emptyState").querySelector("p").textContent = "Nenhum arquivo foi encontrado dentro desta unidade/pasta.";
-    }
-    $("fileTypeList").classList.add("hidden");
-    updateSelectionSummary();
+    $("emptyFilesBox").classList.remove("hidden");
+    $("emptyFilesTitle").textContent = isFiltered ? "Nenhum arquivo nesta data" : "Cartão vazio";
+    $("emptyFilesSub").textContent = isFiltered
+      ? "Não há arquivos para o período selecionado. Limpe o filtro de data acima."
+      : "Nenhum arquivo encontrado nesta unidade/pasta.";
+    list.classList.add("hidden");
+    updateWizardNavigation();
     return;
   }
 
-  $("emptyState").classList.add("hidden");
+  $("emptyFilesBox").classList.add("hidden");
   list.classList.remove("hidden");
+
+  const catLabelMap = {
+    video: "VÍDEO",
+    raw: "RAW",
+    photo: "FOTO",
+    audio: "ÁUDIO",
+    other: "ARQUIVO",
+  };
 
   scan.groups.forEach((grp) => {
     const isSelected = AppState.selectedExts.has(grp.ext);
     const pct = scan.total_bytes > 0 ? Math.round((grp.total_bytes / scan.total_bytes) * 100) : 0;
+    const catLbl = catLabelMap[grp.category] || "ARQUIVO";
 
     const row = document.createElement("div");
     row.className = `type-row${isSelected ? " selected" : ""}`;
     row.innerHTML = `
-      <div class="type-row-main">
-        <div class="type-left">
-          <input type="checkbox" class="type-checkbox" ${isSelected ? "checked" : ""} />
-          <span class="ext-badge cat-${grp.category} mono">${escapeHtml(grp.ext)}</span>
-          <div class="type-info">
-            <div class="type-desc" title="${escapeHtml(grp.description)}">${escapeHtml(grp.description)}</div>
-            <div class="type-samples mono" title="${escapeHtml((grp.sample_names || []).join(", "))}">
-              Ex: ${escapeHtml((grp.sample_names || []).slice(0, 3).join(", "))}${grp.count > 3 ? " ..." : ""}
-            </div>
+      <div class="tr-left">
+        <div class="chk-btn${isSelected ? " on" : ""}" role="checkbox" aria-checked="${isSelected ? "true" : "false"}">${isSelected ? "✓" : ""}</div>
+        <div class="ext-badge-box cat-${grp.category}">
+          <span class="ext-badge-ext mono">${escapeHtml(grp.ext)}</span>
+          <span class="ext-badge-cat">${catLbl}</span>
+        </div>
+        <div class="tr-info">
+          <div class="tr-desc truncate" title="${escapeHtml(grp.description)}">${escapeHtml(grp.description)}</div>
+          <div class="tr-samples mono truncate" title="${escapeHtml((grp.sample_names || []).join(", "))}">
+            Ex: ${escapeHtml((grp.sample_names || []).slice(0, 3).join(", "))}${grp.count > 3 ? " ..." : ""}
           </div>
         </div>
-        <div class="type-right">
-          <div class="type-count-pill mono">${grp.count} ${grp.count === 1 ? "arquivo" : "arquivos"}</div>
-          <div class="type-size-meta mono"><strong>${formatBytes(grp.total_bytes)}</strong> • ${pct}%</div>
+      </div>
+      <div class="tr-right">
+        <div class="tr-count-big">
+          <span class="tr-count-num mono">${grp.count}</span>
+          <span class="tr-count-lbl">${grp.count === 1 ? "arquivo" : "arquivos"}</span>
+        </div>
+        <div class="tr-size-big">
+          <span class="tr-size-val mono">${formatBytes(grp.total_bytes)}</span>
+          <span class="tr-size-pct mono">${pct}% do cartão</span>
         </div>
       </div>
     `;
 
-    const cb = row.querySelector(".type-checkbox");
+    const chkBtn = row.querySelector(".chk-btn");
     const toggle = (checked) => {
       if (checked) AppState.selectedExts.add(grp.ext);
       else AppState.selectedExts.delete(grp.ext);
       row.classList.toggle("selected", checked);
-      cb.checked = checked;
-      updateSelectionSummary();
+      chkBtn.classList.toggle("on", checked);
+      chkBtn.textContent = checked ? "✓" : "";
+      chkBtn.setAttribute("aria-checked", checked ? "true" : "false");
       updateRenamePreview();
       updateSpaceCalculation();
+      updateWizardNavigation();
     };
 
-    cb.addEventListener("click", (e) => {
+    chkBtn.addEventListener("click", (e) => {
       e.stopPropagation();
-      toggle(cb.checked);
+      toggle(!AppState.selectedExts.has(grp.ext));
     });
-
-    row.querySelector(".type-row-main").addEventListener("click", () => {
-      toggle(!cb.checked);
-    });
+    row.addEventListener("click", () => toggle(!AppState.selectedExts.has(grp.ext)));
 
     list.appendChild(row);
   });
 
-  updateSelectionSummary();
+  updateWizardNavigation();
 }
 
 function getSelectedTotals() {
-  if (!AppState.scan || !AppState.scan.groups) {
-    return { count: 0, bytes: 0 };
-  }
+  if (!AppState.scan || !AppState.scan.groups) return { count: 0, bytes: 0 };
   let count = 0;
   let bytes = 0;
   for (const g of AppState.scan.groups) {
@@ -825,21 +948,7 @@ function getSelectedTotals() {
   return { count, bytes };
 }
 
-function updateSelectionSummary() {
-  const { count, bytes } = getSelectedTotals();
-  const dot = $("selectionDot");
-  if (count > 0) {
-    dot.classList.add("active");
-    $("selectionSummaryText").textContent = `Marcados para cópia: ${count} ${count === 1 ? "arquivo" : "arquivos"} (${AppState.selectedExts.size} ${AppState.selectedExts.size === 1 ? "tipo" : "tipos"})`;
-  } else {
-    dot.classList.remove("active");
-    $("selectionSummaryText").textContent = "Nenhum tipo de arquivo marcado";
-  }
-  $("selectionSummaryBytes").textContent = formatBytes(bytes);
-  updateStartButtonState();
-}
-
-/* ---------------- Destination, Backup & Space Verdict ---------------- */
+/* ---------------- Destination, Backup & Space ---------------- */
 
 function renderDestinationUI() {
   const box = $("destPathDisplay");
@@ -865,7 +974,9 @@ function renderBackupUI() {
 
 function updateBackupVisibility() {
   $("backupFields").classList.toggle("hidden", !AppState.backupEnabled);
+  $("backupOffHint").classList.toggle("hidden", AppState.backupEnabled);
   updateSpaceCalculation();
+  updateWizardNavigation();
 }
 
 async function setDestination(path) {
@@ -875,7 +986,6 @@ async function setDestination(path) {
   AppState.destRestoredFromMemory = false;
 
   if (changed) {
-    // New destination folder -> force rename prefix to match folder name and reset sequence
     AppState.prefixSequences = {};
     AppState.renameManualOverride = false;
     AppState.renamePrefixEditedForDest = false;
@@ -889,6 +999,7 @@ async function setDestination(path) {
   renderDestinationUI();
   await refreshDiskSpace();
   await refreshSuggestedStartNumber(true);
+  updateWizardNavigation();
 }
 
 async function setBackupDestination(path) {
@@ -897,6 +1008,7 @@ async function setBackupDestination(path) {
   await persistSettings();
   renderBackupUI();
   await refreshBackupDiskSpace();
+  updateWizardNavigation();
 }
 
 async function refreshDiskSpace() {
@@ -919,11 +1031,6 @@ async function refreshBackupDiskSpace() {
   updateSpaceCalculation();
 }
 
-function isSameFolder(a, b) {
-  if (!a || !b) return false;
-  return a.trim().replace(/[\\/]+$/, "").toLowerCase() === b.trim().replace(/[\\/]+$/, "").toLowerCase();
-}
-
 function checkSpaceStatus() {
   const { bytes: needed } = getSelectedTotals();
   const ds = AppState.diskSpace;
@@ -931,10 +1038,7 @@ function checkSpaceStatus() {
 
   const sameDrive = Boolean(
     AppState.backupEnabled &&
-      ds &&
-      ds.valid &&
-      bds &&
-      bds.valid &&
+      ds && ds.valid && bds && bds.valid &&
       (ds.drive || "").toUpperCase() === (bds.drive || "").toUpperCase()
   );
   const required = sameDrive ? needed * 2 : needed;
@@ -945,8 +1049,7 @@ function checkSpaceStatus() {
     : Boolean(
         AppState.backupDestination &&
           !isSameFolder(AppState.destination, AppState.backupDestination) &&
-          bds &&
-          bds.valid &&
+          bds && bds.valid &&
           bds.free_bytes >= required
       );
 
@@ -959,99 +1062,41 @@ function updateSpaceCalculation() {
   const verdict = $("spaceVerdict");
 
   if (!AppState.destination || !ds || !ds.valid) {
-    verdict.className = "space-verdict neutral compact-verdict";
+    verdict.className = "space-verdict lg neutral";
     verdict.textContent = "Escolha a pasta de destino";
   } else if (ds.free_bytes >= required) {
-    verdict.className = "space-verdict ok compact-verdict";
-    verdict.textContent = "✓ Há espaço no destino";
+    verdict.className = "space-verdict lg ok";
+    verdict.textContent = `✓ Há espaço no destino (${formatBytes(ds.free_bytes)} livres em ${ds.drive || "disco"})`;
   } else {
-    verdict.className = "space-verdict danger compact-verdict";
-    verdict.textContent = "✕ Não há espaço no destino";
+    verdict.className = "space-verdict lg danger";
+    verdict.textContent = `✕ Espaço insuficiente (${formatBytes(ds.free_bytes)} livres, precisa ${formatBytes(required)})`;
   }
 
   const bVerdict = $("backupSpaceVerdict");
   if (bVerdict) {
     const bds = AppState.backupDiskSpace;
     if (!AppState.backupDestination) {
-      bVerdict.className = "space-verdict neutral compact-verdict";
+      bVerdict.className = "space-verdict lg neutral";
       bVerdict.textContent = "Escolha a pasta de backup";
     } else if (isSameFolder(AppState.destination, AppState.backupDestination)) {
-      bVerdict.className = "space-verdict danger compact-verdict";
+      bVerdict.className = "space-verdict lg danger";
       bVerdict.textContent = "✕ Backup deve ser diferente do destino principal";
     } else if (!bds || !bds.valid) {
-      bVerdict.className = "space-verdict danger compact-verdict";
+      bVerdict.className = "space-verdict lg danger";
       bVerdict.textContent = "✕ Pasta de backup inacessível";
     } else if (bds.free_bytes >= required) {
-      bVerdict.className = "space-verdict ok compact-verdict";
-      bVerdict.textContent = "✓ Há espaço no backup";
+      bVerdict.className = "space-verdict lg ok";
+      bVerdict.textContent = `✓ Há espaço no backup (${formatBytes(bds.free_bytes)} livres em ${bds.drive || "disco"})`;
     } else {
-      bVerdict.className = "space-verdict danger compact-verdict";
-      bVerdict.textContent = "✕ Não há espaço no backup";
+      bVerdict.className = "space-verdict lg danger";
+      bVerdict.textContent = `✕ Espaço insuficiente no backup (${formatBytes(bds.free_bytes)} livres)`;
     }
   }
 
-  updateStartButtonState();
+  updateWizardNavigation();
 }
 
-function updateStartButtonState() {
-  const btn = $("btnStartTransfer");
-  const btnQueue = $("btnAddToQueue");
-  const lbl = $("btnStartLabel");
-  const sub = $("btnStartSub");
-  const { count, bytes } = getSelectedTotals();
-  const { primaryOk, backupOk } = checkSpaceStatus();
-
-  const alreadyQueued = getQueuePositionForPath(AppState.activeSourcePath) > 0;
-  const nextQueuePos = (AppState.queue.total_count || 0) + 1;
-
-  const disableBoth = (label, subtitle) => {
-    btn.disabled = true;
-    btnQueue.disabled = true;
-    lbl.textContent = label;
-    sub.textContent = subtitle;
-  };
-
-  if (!AppState.activeSourcePath || !AppState.scan) {
-    disableBoth("Iniciar Descarga", "Selecione um cartão ou pasta de origem");
-    return;
-  }
-  if (count === 0) {
-    disableBoth("Iniciar Descarga", "Marque ao menos um tipo de arquivo");
-    return;
-  }
-  if (!AppState.destination) {
-    disableBoth("Iniciar Descarga", "Escolha a pasta de destino");
-    return;
-  }
-  if (!primaryOk) {
-    disableBoth("Sem Espaço no Destino", "Não há espaço no destino");
-    return;
-  }
-  if (AppState.backupEnabled && !AppState.backupDestination) {
-    disableBoth("Escolha a Pasta de Backup", "Backup ativado — selecione o 2º local");
-    return;
-  }
-  if (AppState.backupEnabled && isSameFolder(AppState.destination, AppState.backupDestination)) {
-    disableBoth("Pasta de Backup Igual", "Use uma pasta diferente para backup");
-    return;
-  }
-  if (AppState.backupEnabled && !backupOk) {
-    disableBoth("Sem Espaço no Backup", "Não há espaço no backup");
-    return;
-  }
-
-  btn.disabled = AppState.queue.running || AppState.isTransferring;
-  lbl.textContent = AppState.queue.running ? "Fila em Andamento..." : "Iniciar Descarga";
-  const bTag = AppState.backupEnabled ? " (+ Backup)" : "";
-  sub.textContent = `${count} ${count === 1 ? "arquivo" : "arquivos"} • ${formatBytes(bytes)}${bTag}`;
-
-  btnQueue.disabled = alreadyQueued;
-  btnQueue.innerHTML = alreadyQueued
-    ? `<span>✓ Já está na Fila (#${getQueuePositionForPath(AppState.activeSourcePath)})</span>`
-    : `<span>＋ Adicionar à Fila (${AppState.queue.pending_count > 0 || AppState.queue.running ? `#${nextQueuePos}` : "vários cartões"})</span>`;
-}
-
-/* ---------------- Smart Rename + Queue-Aware Sequence Preview ---------------- */
+/* ---------------- Rename & Sequence Memory ---------------- */
 
 function updateRenameVisibility() {
   $("renameFields").classList.toggle("hidden", !AppState.renameEnabled);
@@ -1109,113 +1154,236 @@ function updateRenamePreview() {
   const dotIdx = sample.lastIndexOf(".");
   const ext = dotIdx > 0 ? sample.slice(dotIdx) : "";
   const prefix =
-    sanitizePrefixLive(AppState.renamePrefix).replace(/_+/g, "_").replace(/^[._]+|[._]+$/g, "") ||
-    "Descarga";
+    sanitizePrefixLive(AppState.renamePrefix).replace(/_+/g, "_").replace(/^[._]+|[._]+$/g, "") || "Descarga";
   const num = String(Math.max(1, Number(AppState.renameStartNumber) || 1)).padStart(4, "0");
-
   $("renamePreviewText").textContent = `${sample} → ${prefix}_${num}${ext}`;
 }
 
-/* ---------------- Multi-Card Queue UI & Controls ---------------- */
+function buildCurrentTransferConfig() {
+  return {
+    destination: AppState.destination,
+    backup_enabled: AppState.backupEnabled,
+    backup_destination: AppState.backupEnabled ? AppState.backupDestination : "",
+    auto_eject: AppState.autoEject,
+    selected_extensions: Array.from(AppState.selectedExts),
+    rename_enabled: AppState.renameEnabled,
+    rename_prefix: AppState.renamePrefix,
+    rename_start_number: Number(AppState.renameStartNumber) || 1,
+    manual_start_number: Boolean(AppState.renameManualOverride),
+    source_label: AppState.activeSourceLabel,
+    date_from: AppState.filterDateFrom,
+    date_to: AppState.filterDateTo,
+    selected_dates: Array.from(AppState.selectedDates),
+  };
+}
 
-function renderQueueUI() {
-  const q = AppState.queue || { jobs: [], pending_count: 0, running: false, space: { all_ok: true, total_bytes: 0 } };
-  const activeCount = (q.jobs || []).filter((j) => j.status === "pending" || j.status === "running").length;
+/* ---------------- TeraCopy Unified Queue & Live Transfer UI ---------------- */
+
+function renderQueueBadgesAndPreQueue() {
+  const jobs = (AppState.queue && AppState.queue.jobs) || [];
+  const activeCount = jobs.filter((j) => j.status === "pending" || j.status === "running").length;
 
   $("queueCountChip").textContent = String(activeCount);
-  $("btnToggleQueuePanel").classList.toggle("has-items", activeCount > 0);
+  $("btnToggleQueueView").classList.toggle("has-items", activeCount > 0 || AppState.queue.running);
 
-  const shouldShowDrawer = AppState.queueDrawerOpen || activeCount > 0;
-  $("queueDrawer").classList.toggle("hidden", !shouldShowDrawer);
-
-  // Space badge
-  const spBadge = $("queueSpaceBadge");
-  const sp = q.space || { all_ok: true, total_bytes: 0, total_files: 0 };
-  if (activeCount === 0) {
-    spBadge.className = "queue-space-badge mono neutral";
-    spBadge.textContent = "Nenhum cartão na fila";
-  } else if (sp.all_ok) {
-    spBadge.className = "queue-space-badge mono";
-    spBadge.textContent = `✓ Espaço OK p/ toda a fila (${formatBytes(sp.total_bytes)})`;
-  } else {
-    spBadge.className = "queue-space-badge mono danger";
-    spBadge.textContent = `✕ Espaço insuficiente p/ a fila (${formatBytes(sp.total_bytes)})`;
-  }
-
-  const list = $("queueList");
-  list.innerHTML = "";
-  const visibleJobs = (q.jobs || []).filter((j) => j.status === "pending" || j.status === "running");
-
-  if (visibleJobs.length === 0) {
-    list.innerHTML = `<div class="queue-empty-msg">Selecione um cartão à esquerda, configure o destino à direita e clique em <strong>"＋ Adicionar à Fila"</strong>.</div>`;
-  } else {
-    visibleJobs.forEach((job, idx) => {
-      const row = document.createElement("div");
-      row.className = "queue-row";
-      const extsLabel = (job.selected_extensions || []).slice(0, 3).join(", ");
-      const bkpChip = job.backup_enabled ? `<span class="queue-meta-chip">+ Backup</span>` : "";
-      const seqChip =
-        job.rename_enabled && job.predicted_range_label
-          ? `<span class="queue-seq-chip mono" title="${job.manual_start_number ? "Início manual" : "Sequência automática prevista"}">${escapeHtml(job.predicted_range_label)}</span>`
-          : "";
-      const isPending = job.status === "pending";
-
-      row.innerHTML = `
-        <div class="queue-num mono">${idx + 1}</div>
-        <div class="queue-row-main">
-          <div class="queue-row-top">
-            <span>${escapeHtml(job.source_label)}</span>
-            <span class="queue-meta-chip mono">${job.file_count} arq (${escapeHtml(extsLabel)}) • ${formatBytes(job.total_bytes)}</span>
-            ${bkpChip}
-            ${seqChip}
-          </div>
-          <div class="queue-row-sub mono" title="${escapeHtml(job.destination)}">
-            Destino: ${escapeHtml(job.destination)}${job.backup_enabled ? ` • Backup: ${escapeHtml(job.backup_destination)}` : ""}
-          </div>
+  // Pre-queue box on Step 1 when user added cards before starting
+  const preBox = $("preQueueBox");
+  const pendingNotRunning = !AppState.queue.running ? jobs.filter((j) => j.status === "pending") : [];
+  if (pendingNotRunning.length > 0) {
+    preBox.classList.remove("hidden");
+    $("preQueueTitle").textContent = `Fila programada (${pendingNotRunning.length} ${pendingNotRunning.length === 1 ? "cartão" : "cartões"} aguardando início)`;
+    const list = $("preQueueList");
+    list.innerHTML = "";
+    pendingNotRunning.forEach((j, idx) => {
+      const div = document.createElement("div");
+      div.className = "prequeue-item";
+      div.innerHTML = `
+        <div class="truncate">
+          <strong>#${idx + 1} ${escapeHtml(j.source_label)}</strong>
+          <span class="mono muted"> → ${escapeHtml(shortFolderName(j.destination))} (${j.file_count} arq • ${formatBytes(j.total_bytes)})</span>
         </div>
-        <div class="queue-row-ctrl">
-          ${
-            isPending
-              ? `
-            <button class="q-mini-btn btn-q-up" title="Mover para cima" ${idx === 0 || visibleJobs[idx - 1]?.status !== "pending" ? "disabled" : ""}>↑</button>
-            <button class="q-mini-btn btn-q-down" title="Mover para baixo" ${idx === visibleJobs.length - 1 ? "disabled" : ""}>↓</button>
-            <button class="q-mini-btn del btn-q-del" title="Remover da fila">✕</button>
-          `
-              : `<span class="qstep-badge running">Copiando</span>`
-          }
-        </div>
+        <button class="tc-sm-btn del" title="Remover">✕</button>
       `;
-
-      if (isPending) {
-        row.querySelector(".btn-q-up").addEventListener("click", () => moveQueueJob(job.id, -1));
-        row.querySelector(".btn-q-down").addEventListener("click", () => moveQueueJob(job.id, 1));
-        row.querySelector(".btn-q-del").addEventListener("click", () => removeQueueJob(job.id));
-      }
-
-      list.appendChild(row);
+      div.querySelector("button").addEventListener("click", () => removeQueueJob(j.id));
+      list.appendChild(div);
     });
+  } else {
+    preBox.classList.add("hidden");
+  }
+}
+
+async function startOrEnqueueCurrent() {
+  if (!canAdvanceFromStep(4)) return;
+  await persistSettings();
+
+  const res = await api().queue_enqueue_and_start(buildCurrentTransferConfig());
+  if (!res || !res.ok) {
+    showBanner((res && res.error) || "Não foi possível iniciar a descarga.", true);
+    return;
   }
 
-  const btnStartQ = $("btnStartQueue");
-  const pendingJobs = visibleJobs.filter((j) => j.status === "pending");
-  btnStartQ.disabled = q.running || pendingJobs.length === 0 || !sp.all_ok;
-  btnStartQ.textContent = q.running
-    ? "Fila em andamento..."
-    : pendingJobs.length > 0
-    ? `▶ Iniciar Fila (${pendingJobs.length} ${pendingJobs.length === 1 ? "cartão" : "cartões"} • ${formatBytes(sp.total_bytes)})`
-    : "▶ Iniciar Fila";
+  AppState.queue = res.queue || AppState.queue;
+  if (res.started_now) {
+    AppState.speedSamples = [];
+    AppState.peakSpeedMBs = 0;
+    AppState.lastActiveJobId = "";
+    AppState.lastProgressData = null;
+  } else if (res.queued_while_running) {
+    showBanner(`✓ ${res.job.source_label} adicionado à fila! Iniciará automaticamente após a descarga atual.`);
+  }
 
-  $("btnClearQueue").classList.toggle("hidden", q.running || visibleJobs.length === 0);
+  renderQueueBadgesAndPreQueue();
   renderDrives();
-  updateStartButtonState();
+  $("resultModal").classList.add("hidden");
+  setViewMode("transfer");
+  renderTransferWorkspace();
+}
+
+async function addCurrentBeforeStart() {
+  if (!canAdvanceFromStep(4)) return;
+  await persistSettings();
+  const res = await api().queue_add_current(buildCurrentTransferConfig());
+  if (!res || !res.ok) {
+    showBanner((res && res.error) || "Não foi possível adicionar à fila.", true);
+    return;
+  }
+  AppState.queue = res.queue;
+  renderQueueBadgesAndPreQueue();
+  // Return to Step 1 so user can select the next card
+  AppState.activeSourcePath = "";
+  AppState.activeSourceLabel = "";
+  AppState.activeSourceDriveLetter = "";
+  AppState.activeSourceIsRemovable = false;
+  AppState.scan = null;
+  AppState.selectedExts.clear();
+  renderDrives();
+  renderScanUI();
+  goToStep(1);
+  showBanner(`✓ ${res.job.source_label} programado na fila! Selecione outro cartão ou clique em "Iniciar Fila Agora".`);
+}
+
+function openWizardForAdditionalQueueItem() {
+  // Keep transfer running in background, open Step 1 cleanly for the new card!
+  AppState.activeSourcePath = "";
+  AppState.activeSourceLabel = "";
+  AppState.activeSourceDriveLetter = "";
+  AppState.activeSourceIsRemovable = false;
+  AppState.scan = null;
+  AppState.selectedExts.clear();
+  renderDrives();
+  renderScanUI();
+  setViewMode("wizard");
+  goToStep(1);
+  showBanner("Selecione o novo cartão para adicionar à fila — a descarga atual continua rodando em segundo plano!");
+}
+
+function renderTransferWorkspace() {
+  const jobs = (AppState.queue && AppState.queue.jobs) || [];
+  const isMulti = jobs.length >= 2;
+
+  $("txSingleLayout").classList.toggle("hidden", isMulti);
+  $("txQueueLayout").classList.toggle("hidden", !isMulti);
+
+  if (isMulti) {
+    renderTeraCopyQueueList(jobs);
+    const nextIdx = jobs.length + 1;
+    $("btnAddQueueFromMultiText").textContent = `Adicionar ${nextIdx}ª descarga na fila (Etapa 1)`;
+  }
+
+  if (AppState.lastProgressData) {
+    applyProgressToTransferUI(AppState.lastProgressData, isMulti);
+  } else if (jobs.length > 0) {
+    const first = jobs.find((j) => j.status === "running") || jobs[0];
+    $("txSingleTitle").textContent = `${first.source_label} → ${shortFolderName(first.destination)}`;
+    $("txSingleSub").textContent = `Destino: ${first.destination}${first.backup_enabled ? `  •  Backup: ${first.backup_destination}` : ""}`;
+  }
+}
+
+function renderTeraCopyQueueList(jobs) {
+  const list = $("txQueueJobsList");
+  if (!list) return;
+  list.innerHTML = "";
+
+  const activeRunning = jobs.filter((j) => j.status === "running").length;
+  const waitingCount = jobs.filter((j) => j.status === "pending").length;
+  $("txQueueCountPill").textContent = `${jobs.length} ${jobs.length === 1 ? "descarga" : "descargas"} (${activeRunning} ativa • ${waitingCount} na fila)`;
+
+  jobs.forEach((j, idx) => {
+    const card = document.createElement("div");
+    card.className = `tc-job-card ${j.status}`;
+
+    let statusText = "◷ NA FILA";
+    if (j.status === "running") statusText = `● EXECUTANDO • ${Math.round(j.progress_percent || 0)}%`;
+    else if (j.status === "done") statusText = j.auto_ejected ? "✓ CONCLUÍDO • ⏏ EJETADO" : "✓ CONCLUÍDO";
+    else if (j.status === "error") statusText = `⚠ FALTAM ${j.missing_count}`;
+    else if (j.status === "skipped") statusText = "PULADO";
+    else if (j.status === "cancelled") statusText = "CANCELADO";
+
+    const extsLbl = (j.selected_extensions || []).slice(0, 3).join(", ");
+    const bkpLbl = j.backup_enabled ? ` (+ Backup)` : "";
+    const isPending = j.status === "pending";
+    const canUp = isPending && idx > 0 && jobs[idx - 1].status === "pending";
+    const canDown = isPending && idx < jobs.length - 1 && jobs[idx + 1].status === "pending";
+
+    card.innerHTML = `
+      <div class="tc-top">
+        <span class="tc-num mono">${idx + 1}</span>
+        <span class="tc-name truncate" title="${escapeHtml(j.source_label)}">${escapeHtml(j.source_label)}</span>
+        <span class="tc-status ${j.status} mono">${statusText}</span>
+      </div>
+      <div class="tc-route mono truncate" title="${escapeHtml(j.destination)}">→ ${escapeHtml(j.destination)}${bkpLbl}</div>
+      ${
+        j.status === "running"
+          ? `
+        <div class="tc-mini-track"><div class="tc-mini-fill" style="width:${Math.min(100, j.progress_percent || 0)}%"></div></div>
+        <div class="tc-meta mono">
+          <span>${j.files_completed} / ${j.file_count} arq (${escapeHtml(extsLbl)}) • ${formatBytes(j.bytes_copied)} / ${formatBytes(j.total_bytes)}</span>
+          <span style="color:#4ade80;font-weight:800">${formatSpeed(j.current_speed_bps || 0)}</span>
+        </div>
+      `
+          : `
+        <div class="tc-meta mono">
+          <span>${j.file_count} arquivos (${escapeHtml(extsLbl)}) • ${formatBytes(j.total_bytes)}</span>
+          <span style="color:${j.status === "pending" ? "#fde68a" : "#86efac"}">
+            ${j.status === "pending" ? "Inicia automaticamente" : `${j.verified_count}/${j.expected_count} OK`}
+          </span>
+        </div>
+      `
+      }
+      ${
+        isPending
+          ? `
+        <div class="tc-queued-actions">
+          <span class="mono truncate" style="font-size:11.5px;color:#93c5fd;">
+            ${j.rename_enabled && j.predicted_range_label ? `Renomear: ${escapeHtml(j.predicted_range_label)}` : "Nome original"}
+          </span>
+          <div class="tc-sm-btns">
+            <button class="tc-sm-btn btn-up" title="Subir na fila" ${canUp ? "" : "disabled"}>↑</button>
+            <button class="tc-sm-btn btn-down" title="Descer na fila" ${canDown ? "" : "disabled"}>↓</button>
+            <button class="tc-sm-btn del btn-del" title="Remover da fila">✕ Remover</button>
+          </div>
+        </div>
+      `
+          : ""
+      }
+    `;
+
+    if (isPending) {
+      card.querySelector(".btn-up").addEventListener("click", () => moveQueueJob(j.id, -1));
+      card.querySelector(".btn-down").addEventListener("click", () => moveQueueJob(j.id, 1));
+      card.querySelector(".btn-del").addEventListener("click", () => removeQueueJob(j.id));
+    }
+
+    list.appendChild(card);
+  });
 }
 
 async function moveQueueJob(jobId, dir) {
   const res = await api().queue_move_job(jobId, dir);
   if (res && res.ok && res.queue) {
     AppState.queue = res.queue;
-    renderQueueUI();
-    await refreshSuggestedStartNumber(true);
+    renderQueueBadgesAndPreQueue();
+    if (AppState.viewMode === "transfer") renderTransferWorkspace();
   }
 }
 
@@ -1223,121 +1391,83 @@ async function removeQueueJob(jobId) {
   const res = await api().queue_remove_job(jobId);
   if (res && res.ok && res.queue) {
     AppState.queue = res.queue;
-    renderQueueUI();
-    await refreshSuggestedStartNumber(true);
+    renderQueueBadgesAndPreQueue();
+    renderDrives();
+    if (AppState.viewMode === "transfer") renderTransferWorkspace();
   }
 }
 
 window.onQueueUpdated = async function (snapshot) {
   AppState.queue = snapshot;
-  renderQueueUI();
+  renderQueueBadgesAndPreQueue();
+  renderDrives();
+  if (AppState.viewMode === "transfer") {
+    renderTransferWorkspace();
+  }
   await refreshSuggestedStartNumber(true);
 };
-
-function renderQueueExecJobsList(jobs) {
-  const container = $("qExecJobsList");
-  if (!container) return;
-  container.innerHTML = "";
-  (jobs || []).forEach((j, idx) => {
-    const div = document.createElement("div");
-    div.className = `qstep-card ${j.status}`;
-    let badgeText = "Aguardando";
-    if (j.status === "done") badgeText = "✓ Verificado";
-    else if (j.status === "running") badgeText = `● ${Math.round(j.progress_percent || 0)}%`;
-    else if (j.status === "error") badgeText = `⚠ Faltam ${j.missing_count}`;
-    else if (j.status === "skipped") badgeText = "Pulado";
-    else if (j.status === "cancelled") badgeText = "Cancelado";
-
-    let extraLine = `Destino: ${shortFolderName(j.destination)}${j.backup_enabled ? " + Backup" : ""}`;
-    if (j.status === "done" && j.auto_ejected) {
-      extraLine = `<span style="color:#4ade80;font-weight:700;">⏏ Cartão ejetado automaticamente!</span>`;
-    } else if (j.rename_enabled && j.predicted_range_label) {
-      extraLine += ` • <span class="mono">${escapeHtml(j.predicted_range_label)}</span>`;
-    }
-
-    div.innerHTML = `
-      <div class="qstep-top">
-        <span class="qstep-name truncate">${idx + 1}. ${escapeHtml(j.source_label)}</span>
-        <span class="qstep-badge ${j.status}">${badgeText}</span>
-      </div>
-      <div class="qstep-meta">
-        ${j.status === "done" ? `${j.verified_count}/${j.expected_count} arquivos OK` : `${j.file_count} arquivos`} (${formatBytes(j.total_bytes)})<br/>
-        ${extraLine}
-      </div>
-      ${
-        j.status === "running"
-          ? `<div class="qstep-mini-bar"><div style="width:${Math.min(100, j.progress_percent || 0)}%"></div></div>`
-          : ""
-      }
-    `;
-    container.appendChild(div);
-  });
-}
 
 window.onQueueProgress = function (data) {
   AppState.queue.running = true;
   AppState.queue.paused = Boolean(data.paused);
-  if (data.queue_jobs) {
-    AppState.queue.jobs = data.queue_jobs;
-  }
+  if (data.queue_jobs) AppState.queue.jobs = data.queue_jobs;
+  AppState.lastProgressData = data;
 
-  if (data.job_id && data.job_id !== AppState.lastQueueJobId) {
-    AppState.lastQueueJobId = data.job_id;
-    AppState.queueSpeedSamples = [];
-    AppState.queuePeakSpeedMBs = 0;
+  if (data.job_id && data.job_id !== AppState.lastActiveJobId) {
+    AppState.lastActiveJobId = data.job_id;
+    AppState.speedSamples = [];
+    AppState.peakSpeedMBs = 0;
   }
 
   const speedMBs = (data.speed_bps || 0) / (1024 * 1024);
   const peakMBs = (data.peak_speed_bps || 0) / (1024 * 1024);
-  AppState.queueSpeedSamples.push(speedMBs);
-  if (AppState.queueSpeedSamples.length > MAX_GRAPH_POINTS) {
-    AppState.queueSpeedSamples.shift();
-  }
-  AppState.queuePeakSpeedMBs = Math.max(AppState.queuePeakSpeedMBs, peakMBs);
+  AppState.speedSamples.push(speedMBs);
+  if (AppState.speedSamples.length > MAX_GRAPH_POINTS) AppState.speedSamples.shift();
+  AppState.peakSpeedMBs = Math.max(AppState.peakSpeedMBs, peakMBs);
 
-  // Update modal UI
+  const jobs = AppState.queue.jobs || [];
+  const isMulti = jobs.length >= 2;
+  const pctRound = Math.round(data.percent || 0);
+
+  // Topbar live pill
+  $("monitorPill").classList.add("running");
+  $("monitorStatusText").textContent = isMulti
+    ? `Fila ativa • Descarga ${data.queue_index}/${data.queue_total} (${pctRound}%)`
+    : `Transferência em andamento • ${pctRound}%`;
+  $("queueCountChip").textContent = String(jobs.filter((j) => j.status === "pending" || j.status === "running").length);
+
+  // Background live strip if user is currently on Wizard adding next card
+  if (AppState.viewMode === "wizard") {
+    $("liveQueueStrip").classList.remove("hidden");
+    $("lbsTitle").textContent = isMulti
+      ? `Fila rodando (#${data.queue_index}/${data.queue_total}): ${data.job_source_label}`
+      : `Copiando agora: ${data.job_source_label} → ${shortFolderName(data.job_destination)}`;
+    $("lbsMeta").textContent = `${pctRound}% • ${data.paused ? "Pausado" : formatSpeed(data.speed_bps)} • ${formatEtaShort(data.eta_seconds)}`;
+  }
+
+  // Update active transfer workspace only when visible and NOT in Minimalist Mode
+  if (AppState.viewMode === "transfer" && !AppState.isMinimalMode) {
+    $("txSingleLayout").classList.toggle("hidden", isMulti);
+    $("txQueueLayout").classList.toggle("hidden", !isMulti);
+    applyProgressToTransferUI(data, isMulti);
+    if (isMulti) renderTeraCopyQueueList(jobs);
+    redrawActiveTransferChart();
+  }
+
+  // Update Minimalist Mode widget
   const bkpNote = data.job_backup_destination ? " + Backup" : "";
-  $("qExecHeading").textContent = `Cartão ${data.queue_index} de ${data.queue_total} — ${data.job_source_label}${bkpNote}`;
-  $("qExecOverallPct").textContent = `${Math.round(data.queue_percent || 0)}% da fila`;
-  $("qExecOverallEta").textContent = `${formatBytes(data.queue_bytes_done)} de ${formatBytes(data.queue_bytes_total)} • ${data.paused ? "Em pausa" : formatEtaShort(data.queue_eta_seconds)}`;
-  $("qExecOverallBar").style.width = `${Math.min(100, data.queue_percent || 0)}%`;
-
-  $("qCardKicker").textContent = `CARTÃO ATUAL (#${data.queue_index})`;
-  $("qCardTitle").textContent = `${data.job_source_label} → ${data.job_destination}`;
-  $("qCardPct").textContent = `${Math.round(data.percent || 0)}%`;
-
-  $("qKpiSpeed").textContent = data.paused ? "Pausado" : formatSpeed(data.speed_bps);
-  $("qKpiEta").textContent = data.paused ? "Em pausa" : formatEta(data.eta_seconds);
-  $("qKpiItems").textContent = `${data.files_completed} / ${data.total_files}`;
-  $("qKpiVolume").textContent = `${formatBytes(data.bytes_copied)} / ${formatBytes(data.total_bytes)}`;
-  $("qGraphPeakLabel").textContent = `Pico: ${formatSpeed(data.peak_speed_bps)}`;
-  $("qCurrentFile").textContent = data.current_file || "—";
-  $("qCurrentDest").textContent = data.current_dest || "—";
-  $("btnQueuePauseResume").textContent = data.paused ? "Continuar" : "Pausar";
-
-  if (!AppState.isMinimalMode) {
-    renderQueueExecJobsList(data.queue_jobs || []);
-    if (!AppState.queueModalMinimizedForAdd) {
-      drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused);
-    }
-  }
-
-  // Update live top banner when user minimized queue modal to add another card
-  if (AppState.queueModalMinimizedForAdd) {
-    $("queueRunningBanner").classList.remove("hidden");
-    $("qrbText").textContent = `Fila rodando: Cartão ${data.queue_index}/${data.queue_total} (${data.job_source_label})`;
-    $("qrbMeta").textContent = `Geral ${Math.round(data.queue_percent || 0)}% • ${formatSpeed(data.speed_bps)}`;
-  }
-
-  // Update floating Minimalist Mode state
   AppState.miniState = {
     mode: "queue",
-    title: `Fila ${data.queue_index}/${data.queue_total} • ${data.job_source_label}`,
-    subtitle: `→ ${shortFolderName(data.job_destination)}${bkpNote}`,
+    title: isMulti
+      ? `Fila ${data.queue_index}/${data.queue_total} • ${data.job_source_label}`
+      : `${data.job_source_label} → ${shortFolderName(data.job_destination)}`,
+    subtitle: isMulti ? `→ ${shortFolderName(data.job_destination)}${bkpNote}` : `Eder Imports • Descarga${bkpNote}`,
     percent: data.percent || 0,
     speedText: data.paused ? "Pausado" : formatSpeed(data.speed_bps),
     etaText: data.paused ? "Em pausa" : formatEtaShort(data.eta_seconds),
-    countText: `Fila: ${Math.round(data.queue_percent || 0)}% • ${data.files_completed}/${data.total_files} arq`,
+    countText: isMulti
+      ? `Fila: ${Math.round(data.queue_percent || 0)}% • ${data.files_completed}/${data.total_files} arq`
+      : `${data.files_completed}/${data.total_files} arq (${formatBytes(data.bytes_copied)})`,
     paused: Boolean(data.paused),
     ok: true,
     doneTitle: "",
@@ -1348,69 +1478,174 @@ window.onQueueProgress = function (data) {
   if (AppState.isMinimalMode) renderMiniModeUI();
 };
 
+function applyProgressToTransferUI(data, isMulti) {
+  const bkpNote = data.job_backup_destination ? " + Backup" : "";
+  const pct = Math.round(data.percent || 0);
+  const pauseText = data.paused ? "▶ Continuar" : "⏸ Pausar";
+
+  if (!isMulti) {
+    $("txSingleKicker").textContent = data.job_backup_destination
+      ? "TRANSFERÊNCIA EM ANDAMENTO + BACKUP SIMULTÂNEO"
+      : "TRANSFERÊNCIA EM ANDAMENTO";
+    $("txSingleTitle").textContent = `${data.job_source_label} → ${shortFolderName(data.job_destination)}`;
+    $("txSingleSub").textContent = `Destino: ${data.job_destination}${data.job_backup_destination ? `  •  Backup: ${data.job_backup_destination}` : ""}`;
+    $("txSinglePct").textContent = `${pct}%`;
+    $("txSingleSpeed").textContent = data.paused ? "Pausado" : formatSpeed(data.speed_bps);
+    $("txSingleEta").textContent = data.paused ? "Em pausa" : formatEta(data.eta_seconds);
+    $("txSingleItems").textContent = `${data.files_completed} / ${data.total_files}`;
+    $("txSingleVolume").textContent = `${formatBytes(data.bytes_copied)} / ${formatBytes(data.total_bytes)}`;
+    $("txSinglePeak").textContent = `Média: ${formatSpeed(data.avg_speed_bps)} • Pico: ${formatSpeed(data.peak_speed_bps)}`;
+    const bar = $("txSingleBar");
+    bar.style.width = `${Math.min(100, data.percent || 0)}%`;
+    bar.classList.toggle("paused", Boolean(data.paused));
+    $("txSingleCurFile").textContent = data.current_file || "—";
+    $("txSingleCurDest").textContent = data.current_dest || "—";
+    $("btnSinglePause").textContent = pauseText;
+  } else {
+    $("txQueueOverallHeading").textContent = `Descarga ${data.queue_index} de ${data.queue_total} em andamento — próxima inicia automaticamente após conferência 100%`;
+    $("txQueueOverallPct").textContent = `${Math.round(data.queue_percent || 0)}% geral`;
+    $("txQueueOverallMeta").textContent = `${formatBytes(data.queue_bytes_done)} de ${formatBytes(data.queue_bytes_total)} • ${data.paused ? "Em pausa" : formatEtaShort(data.queue_eta_seconds)}`;
+    $("txQueueOverallBar").style.width = `${Math.min(100, data.queue_percent || 0)}%`;
+
+    $("txActiveKicker").textContent = `EXECUTANDO AGORA (#${data.queue_index} DE ${data.queue_total})`;
+    $("txActiveTitle").textContent = `${data.job_source_label} → ${shortFolderName(data.job_destination)}${bkpNote}`;
+    $("txActivePct").textContent = `${pct}%`;
+    $("txActiveSpeed").textContent = data.paused ? "Pausado" : formatSpeed(data.speed_bps);
+    $("txActiveEta").textContent = data.paused ? "Em pausa" : formatEta(data.eta_seconds);
+    $("txActiveItems").textContent = `${data.files_completed} / ${data.total_files}`;
+    $("txActiveVolume").textContent = formatBytes(data.bytes_copied);
+    $("txActiveGraphLabel").textContent = `Gráfico de velocidade (Descarga #${data.queue_index})`;
+    $("txActivePeak").textContent = `Pico: ${formatSpeed(data.peak_speed_bps)}`;
+    $("txActiveCurFile").textContent = data.current_file || "—";
+    $("txActiveCurDest").textContent = data.current_dest || "—";
+    $("btnMultiPause").textContent = pauseText;
+    $("btnMultiSkip").textContent = `⏭ Pular #${data.queue_index}`;
+  }
+}
+
+function redrawActiveTransferChart() {
+  const jobs = (AppState.queue && AppState.queue.jobs) || [];
+  const canvasId = jobs.length >= 2 ? "txQueueSpeedCanvas" : "txSingleSpeedCanvas";
+  drawSpeedChart(canvasId, AppState.speedSamples, AppState.peakSpeedMBs, AppState.queue.paused);
+}
+
 window.onQueueComplete = async function (summary) {
   AppState.queue.running = false;
   AppState.queue.paused = false;
-  AppState.queueModalMinimizedForAdd = false;
   AppState.lastQueueSummary = summary;
+  AppState.lastProgressData = null;
 
-  $("queueExecModal").classList.add("hidden");
-  $("queueRunningBanner").classList.add("hidden");
-  $("queueResultModal").classList.remove("hidden");
+  $("liveQueueStrip").classList.add("hidden");
+  $("monitorPill").classList.remove("running");
 
-  const banner = $("qResBanner");
-  const icon = $("qResIcon");
-  if (summary.all_ok) {
-    banner.className = "result-banner success";
-    icon.textContent = "✓";
-    $("qResTitle").textContent = `Fila concluída! (${summary.done_jobs}/${summary.total_jobs} cartões verificados)`;
-    $("qResSubtitle").textContent = `${summary.verified_count}/${summary.expected_count} arquivos confirmados (${formatBytes(summary.total_bytes_verified)}).`;
-  } else {
-    banner.className = "result-banner mismatch";
-    icon.textContent = "!";
-    $("qResTitle").textContent = summary.cancelled ? "Fila cancelada pelo usuário" : "Fila finalizada com pendências";
-    $("qResSubtitle").textContent = `${summary.verified_count} de ${summary.expected_count} arquivos confirmados. Faltam ${summary.missing_count}.`;
-  }
-
-  $("qResPerfStats").textContent = `Tempo total: ${formatDuration(summary.elapsed_seconds)} • Média: ${formatSpeed(summary.avg_speed_bps)} • ${formatBytes(summary.total_bytes_verified)}`;
-
-  renderQueueResultJobsList(summary.jobs || []);
-
-  $("btnQueueRetryMissing").classList.toggle("hidden", !(summary.missing_count > 0));
-  $("btnQueueRetryMissing").textContent = `Refazer cópia dos arquivos faltantes da fila (${summary.missing_count})`;
-
-  // Refresh drives, state, and queue snapshot
+  // Refresh drives, history and state
   AppState.drives = await api().list_drives();
   const st = await api().get_state();
   AppState.history = st.history || [];
   AppState.prefixSequences = st.prefix_sequences || {};
   AppState.queue = await api().queue_get_state();
   renderHistoryCount();
-  renderQueueUI();
+  renderDrives();
+  renderQueueBadgesAndPreQueue();
   await refreshSuggestedStartNumber(true);
 
-  // Sync Minimalist Mode completed card
-  const mountedDrives = (summary.jobs || []).filter((j) => j.source_drive_id && !j.auto_ejected);
+  // Sync Minimalist Mode completed state
+  const jobs = summary.jobs || [];
+  const mountedDrives = jobs.filter(
+    (j) =>
+      j.source_drive_id &&
+      !j.auto_ejected &&
+      AppState.drives.some(
+        (d) =>
+          d.path === j.source_drive_id ||
+          d.letter.toUpperCase() === j.source_drive_id.toUpperCase()
+      )
+  );
   AppState.miniState = {
     mode: "done_queue",
-    title: "Eder Imports • Fila",
-    subtitle: `${summary.done_jobs}/${summary.total_jobs} cartões`,
+    title: jobs.length === 1 ? jobs[0].source_label : `Eder Imports • Fila (${summary.done_jobs}/${summary.total_jobs})`,
+    subtitle: summary.all_ok ? "Conferência 100% OK" : "Verifique os arquivos",
     percent: 100,
     speedText: "",
     etaText: "",
     countText: "",
     paused: false,
     ok: Boolean(summary.all_ok),
-    doneTitle: summary.all_ok ? "Fila concluída!" : "Fila com pendências",
+    doneTitle: summary.all_ok ? "Descarga concluída!" : "Descarga com pendências",
     doneSub: `${summary.verified_count}/${summary.expected_count} arquivos • ${formatBytes(summary.total_bytes_verified)}`,
     ejectDriveId: mountedDrives.length === 1 ? mountedDrives[0].source_drive_id : "",
-    ejectLabel: mountedDrives.length === 1 ? mountedDrives[0].source_label : "",
+    ejectLabel: mountedDrives.length === 1 ? mountedDrives[0].source_drive_id : "",
   };
   if (AppState.isMinimalMode) renderMiniModeUI();
+
+  // If user is currently in the Wizard configuring another card, notify politely instead of stealing screen
+  if (AppState.viewMode === "wizard" && AppState.activeSourcePath) {
+    updateWizardNavigation();
+    showBanner(
+      summary.all_ok
+        ? `✓ Descarga anterior concluída e verificada (${summary.verified_count}/${summary.expected_count} arquivos OK)!`
+        : `⚠ Descarga anterior finalizada com ${summary.missing_count} pendências. Clique em "Fila" para ver.`,
+      !summary.all_ok
+    );
+    return;
+  }
+
+  openResultModal(summary);
 };
 
-function renderQueueResultJobsList(jobs) {
-  const list = $("qResJobsList");
+function openResultModal(summary) {
+  if (!summary) return;
+  const jobs = summary.jobs || [];
+  const banner = $("resBanner");
+  const icon = $("resIcon");
+
+  if (summary.all_ok) {
+    banner.className = "result-banner success";
+    icon.textContent = "✓";
+    $("resTitle").textContent =
+      jobs.length > 1
+        ? `Fila concluída e verificada! (${summary.done_jobs}/${summary.total_jobs} cartões)`
+        : "Descarga finalizada e verificada!";
+    $("resSubtitle").textContent = `Conferência 100% OK: ${summary.verified_count}/${summary.expected_count} arquivos confirmados (${formatBytes(summary.total_bytes_verified)}).`;
+  } else {
+    banner.className = "result-banner mismatch";
+    icon.textContent = "!";
+    $("resTitle").textContent = summary.cancelled ? "Descarga cancelada pelo usuário" : "Divergência detectada na conferência!";
+    $("resSubtitle").textContent = `${summary.verified_count} de ${summary.expected_count} arquivos confirmados. Faltam ${summary.missing_count}.`;
+  }
+
+  $("resPerfStats").textContent = `Tempo total: ${formatDuration(summary.elapsed_seconds)} • Velocidade média: ${formatSpeed(summary.avg_speed_bps)} • ${formatBytes(summary.total_bytes_verified)}`;
+
+  renderResultJobsList(jobs);
+
+  // Missing items list across jobs
+  const allMissing = [];
+  jobs.forEach((j) => {
+    (j.missing_items || []).forEach((m) => allMissing.push({ ...m, card: j.source_label }));
+  });
+  if (allMissing.length > 0) {
+    $("resMissingPanel").classList.remove("hidden");
+    $("resMissingTitle").textContent = `${allMissing.length} ${allMissing.length === 1 ? "arquivo faltante" : "arquivos faltantes"}`;
+    const ml = $("resMissingList");
+    ml.innerHTML = "";
+    allMissing.slice(0, 60).forEach((m) => {
+      const div = document.createElement("div");
+      div.className = "missing-item mono";
+      div.innerHTML = `<span class="truncate">${escapeHtml(m.source_name)}</span><span style="color:#fca5a5">${escapeHtml(m.reason)}</span>`;
+      ml.appendChild(div);
+    });
+    $("btnResRetryMissing").classList.remove("hidden");
+    $("btnResRetryMissing").textContent = `Refazer cópia dos arquivos faltantes (${allMissing.length})`;
+  } else {
+    $("resMissingPanel").classList.add("hidden");
+    $("btnResRetryMissing").classList.add("hidden");
+  }
+
+  $("resultModal").classList.remove("hidden");
+}
+
+function renderResultJobsList(jobs) {
+  const list = $("resJobsList");
   list.innerHTML = "";
   const mountedDrives = [];
 
@@ -1419,39 +1654,45 @@ function renderQueueResultJobsList(jobs) {
     const stillMounted = Boolean(
       j.source_drive_id &&
         !j.auto_ejected &&
-        AppState.drives.some((d) => d.path === j.source_drive_id)
+        AppState.drives.some(
+          (d) =>
+            d.path === j.source_drive_id ||
+            d.letter.toUpperCase() === j.source_drive_id.toUpperCase()
+        )
     );
     if (stillMounted) mountedDrives.push(j.source_drive_id);
 
+    const ejectShort = shortFolderName(j.source_drive_id) || j.source_label;
     const row = document.createElement("div");
     row.className = `qres-row ${isOk ? "ok" : "err"}`;
-    const ejectStatus = j.auto_ejected
-      ? `<span style="color:#4ade80;font-weight:700;">✓ Ejetado</span>`
+    const ejectHtml = j.auto_ejected
+      ? `<span style="color:#4ade80;font-weight:700;font-size:12.5px;">✓ Ejetado</span>`
       : stillMounted
-      ? `<button class="btn-eject-sm" data-drive="${escapeHtml(j.source_drive_id)}">⏏ Ejetar ${escapeHtml(j.source_label)}</button>`
+      ? `<button class="btn-eject-sm">⏏ Ejetar ${escapeHtml(ejectShort)}</button>`
       : "";
 
     row.innerHTML = `
       <div style="min-width:0;flex:1;">
         <div style="font-size:14px;font-weight:800;color:#fff;">
-          ${idx + 1}. ${escapeHtml(j.source_label)}
+          ${jobs.length > 1 ? `${idx + 1}. ` : ""}${escapeHtml(j.source_label)}
           <span class="mono" style="font-size:12px;color:${isOk ? "#4ade80" : "#fca5a5"};margin-left:8px;">
             ${isOk ? `✓ ${j.verified_count}/${j.expected_count} OK` : `${j.verified_count}/${j.expected_count} (${j.status})`}
           </span>
         </div>
         <div class="mono truncate" style="font-size:12px;color:var(--text-secondary);margin-top:3px;">
-          ${escapeHtml(j.destination)}${j.predicted_range_label ? ` • ${escapeHtml(j.predicted_range_label)}` : ""}
+          ${escapeHtml(j.destination)}${j.backup_destination ? `  +  Backup` : ""}
         </div>
       </div>
       <div class="qres-row-actions">
-        ${ejectStatus}
-        <button class="btn-secondary btn-open-dest">Abrir</button>
+        ${ejectHtml}
+        <button class="btn-sec-sm btn-open-dest">Abrir Pasta</button>
+        ${j.backup_destination ? `<button class="btn-sec-sm btn-open-bkp">Backup</button>` : ""}
       </div>
     `;
 
-    row.querySelector(".btn-open-dest").addEventListener("click", () => {
-      api().open_in_explorer(j.destination);
-    });
+    row.querySelector(".btn-open-dest").addEventListener("click", () => api().open_in_explorer(j.destination));
+    const bkpBtn = row.querySelector(".btn-open-bkp");
+    if (bkpBtn) bkpBtn.addEventListener("click", () => api().open_in_explorer(j.backup_destination));
 
     const ejBtn = row.querySelector(".btn-eject-sm");
     if (ejBtn) {
@@ -1464,7 +1705,7 @@ function renderQueueResultJobsList(jobs) {
           j.auto_ejected = true;
           AppState.drives = await api().list_drives();
           renderDrives();
-          renderQueueResultJobsList(jobs);
+          renderResultJobsList(jobs);
         } else {
           ejBtn.disabled = false;
           ejBtn.textContent = `⏏ Ejetar ${j.source_drive_id}`;
@@ -1475,20 +1716,20 @@ function renderQueueResultJobsList(jobs) {
     list.appendChild(row);
   });
 
-  const btnAll = $("btnQueueEjectAll");
+  const btnAll = $("btnResEjectAll");
   if (mountedDrives.length > 0) {
     btnAll.classList.remove("hidden");
     btnAll.disabled = false;
-    $("btnQueueEjectAllText").textContent =
+    $("btnResEjectAllText").textContent =
       mountedDrives.length === 1
-        ? `Ejetar Cartão (${mountedDrives[0]}) com Segurança`
+        ? `Ejetar Cartão (${shortFolderName(mountedDrives[0]) || mountedDrives[0]}) com Segurança`
         : `Ejetar Todos os ${mountedDrives.length} Cartões Restantes`;
   } else {
     btnAll.classList.add("hidden");
   }
 }
 
-/* ---------------- Transfer Execution & Windows Speed Graph ---------------- */
+/* ---------------- Speed Chart Renderer ---------------- */
 
 function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
   const canvas = $(canvasId);
@@ -1496,7 +1737,7 @@ function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(280, Math.floor(rect.width));
-  const h = Math.max(110, Math.floor(rect.height));
+  const h = Math.max(120, Math.floor(rect.height));
 
   if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
     canvas.width = w * dpr;
@@ -1507,7 +1748,7 @@ function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = "#111216";
+  ctx.fillStyle = "#0e1015";
   ctx.fillRect(0, 0, w, h);
 
   const padTop = 18;
@@ -1556,7 +1797,7 @@ function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
     });
 
     ctx.strokeStyle = isPaused ? "#f59e0b" : "#22c55e";
-    ctx.lineWidth = 2.2;
+    ctx.lineWidth = 2.4;
     ctx.lineJoin = "round";
     ctx.stroke();
 
@@ -1568,10 +1809,10 @@ function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
 
     const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
     if (isPaused) {
-      grad.addColorStop(0, "rgba(245, 158, 11, 0.30)");
+      grad.addColorStop(0, "rgba(245, 158, 11, 0.32)");
       grad.addColorStop(1, "rgba(245, 158, 11, 0.02)");
     } else {
-      grad.addColorStop(0, "rgba(34, 197, 94, 0.32)");
+      grad.addColorStop(0, "rgba(34, 197, 94, 0.34)");
       grad.addColorStop(1, "rgba(34, 197, 94, 0.02)");
     }
     ctx.fillStyle = grad;
@@ -1588,41 +1829,19 @@ function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
   ctx.restore();
 }
 
-function openTransferDialog(isRetry = false, count = 0) {
-  AppState.isTransferring = true;
-  AppState.isPaused = false;
-  AppState.speedSamples = [];
-  AppState.peakSpeedMBs = 0;
+/* ---------------- Minimalist Mode ---------------- */
 
-  const backupTag = AppState.backupEnabled ? " + Backup" : "";
-  $("resultModal").classList.add("hidden");
-  $("transferModal").classList.remove("hidden");
-  $("transferKicker").textContent = isRetry
-    ? "REFAZENDO CÓPIA DOS ARQUIVOS FALTANTES"
-    : `TRANSFERÊNCIA EM ANDAMENTO${backupTag.toUpperCase()}`;
-  $("transferHeading").textContent = isRetry
-    ? `Recopiando ${count} ${count === 1 ? "arquivo faltante" : "arquivos faltantes"}...`
-    : `Copiando de ${AppState.activeSourceLabel} para ${AppState.destination}${backupTag}`;
-  $("transferPercent").textContent = "0%";
-  $("kpiSpeed").textContent = "0,0 MB/s";
-  $("kpiEta").textContent = "Calculando...";
-  $("kpiItems").textContent = `0 / ${count}`;
-  $("kpiVolume").textContent = "0 B / 0 B";
-  $("graphPeakLabel").textContent = "Pico: 0,0 MB/s";
-  $("transferProgressBar").style.width = "0%";
-  $("transferProgressBar").classList.remove("paused");
-  $("btnPauseResume").textContent = "Pausar";
-  $("btnPauseResume").disabled = false;
-  $("btnCancelTransfer").disabled = false;
-
+function syncMiniIdleState() {
+  if (AppState.queue.running) return;
+  const pend = AppState.queue.pending_count || 0;
   AppState.miniState = {
-    mode: "single",
-    title: `${AppState.activeSourceLabel} → ${shortFolderName(AppState.destination)}`,
-    subtitle: `Eder Imports • Descarga${backupTag}`,
+    mode: "idle",
+    title: AppState.activeSourceLabel || "Eder Imports • Descarga",
+    subtitle: pend > 0 ? `${pend} ${pend === 1 ? "cartão" : "cartões"} na fila` : "Pronto para descarregar",
     percent: 0,
-    speedText: "Iniciando...",
-    etaText: "Calculando...",
-    countText: `0 / ${count} arquivos`,
+    speedText: pend > 0 ? `Fila: ${pend}` : "Pronto",
+    etaText: "Clique para expandir",
+    countText: AppState.activeSourceLabel ? "Aguardando início" : "Nenhum cartão selecionado",
     paused: false,
     ok: true,
     doneTitle: "",
@@ -1630,199 +1849,90 @@ function openTransferDialog(isRetry = false, count = 0) {
     ejectDriveId: "",
     ejectLabel: "",
   };
-  if (AppState.isMinimalMode) renderMiniModeUI();
-
-  requestAnimationFrame(() => drawSpeedChart("speedChartCanvas", AppState.speedSamples, AppState.peakSpeedMBs, AppState.isPaused));
+  renderMiniModeUI();
 }
 
-window.onTransferProgress = function (data) {
-  AppState.isPaused = Boolean(data.paused);
-  const speedMBs = (data.speed_bps || 0) / (1024 * 1024);
-  const peakMBs = (data.peak_speed_bps || 0) / (1024 * 1024);
+function renderMiniModeUI() {
+  const shell = $("miniModeShell");
+  if (!shell) return;
+  const ms = AppState.miniState;
 
-  AppState.speedSamples.push(speedMBs);
-  if (AppState.speedSamples.length > MAX_GRAPH_POINTS) {
-    AppState.speedSamples.shift();
-  }
-  AppState.peakSpeedMBs = Math.max(AppState.peakSpeedMBs, peakMBs);
+  $("miniTitle").textContent = ms.title || "Eder Imports • Descarga";
+  $("miniSubtitle").textContent = ms.subtitle || "";
 
-  $("transferPercent").textContent = `${Math.round(data.percent || 0)}%`;
-  $("kpiSpeed").textContent = data.paused ? "Pausado" : formatSpeed(data.speed_bps);
-  $("kpiEta").textContent = data.paused ? "Em pausa" : formatEta(data.eta_seconds);
-  $("kpiItems").textContent = `${data.files_completed} / ${data.total_files}`;
-  $("kpiVolume").textContent = `${formatBytes(data.bytes_copied)} / ${formatBytes(data.total_bytes)}`;
-  $("graphPeakLabel").textContent = `Pico: ${formatSpeed(data.peak_speed_bps)}`;
+  const isDone = ms.mode === "done_queue";
+  shell.classList.toggle("done", isDone && ms.ok);
+  shell.classList.toggle("warn", isDone && !ms.ok);
 
-  const bar = $("transferProgressBar");
-  bar.style.width = `${Math.min(100, data.percent || 0)}%`;
-  bar.classList.toggle("paused", AppState.isPaused);
+  $("miniProgressView").classList.toggle("hidden", isDone);
+  $("miniDoneView").classList.toggle("hidden", !isDone);
 
-  $("transferCurrentFile").textContent = data.current_file || "—";
-  $("transferCurrentDest").textContent = data.current_dest || "—";
-
-  if (!AppState.isMinimalMode) {
-    drawSpeedChart("speedChartCanvas", AppState.speedSamples, AppState.peakSpeedMBs, AppState.isPaused);
-  }
-
-  // Live update Minimalist Mode widget
-  const backupTag = data.has_backup ? " + Backup" : "";
-  AppState.miniState = {
-    mode: "single",
-    title: `${AppState.activeSourceLabel} → ${shortFolderName(AppState.destination)}`,
-    subtitle: `Eder Imports • Descarga${backupTag}`,
-    percent: data.percent || 0,
-    speedText: data.paused ? "Pausado" : formatSpeed(data.speed_bps),
-    etaText: data.paused ? "Em pausa" : formatEtaShort(data.eta_seconds),
-    countText: `${data.files_completed} / ${data.total_files} arq (${formatBytes(data.bytes_copied)})`,
-    paused: AppState.isPaused,
-    ok: true,
-    doneTitle: "",
-    doneSub: "",
-    ejectDriveId: "",
-    ejectLabel: "",
-  };
-  if (AppState.isMinimalMode) renderMiniModeUI();
-};
-
-window.onTransferComplete = async function (report) {
-  AppState.isTransferring = false;
-  AppState.isPaused = false;
-
-  $("transferModal").classList.add("hidden");
-  $("resultModal").classList.remove("hidden");
-
-  const banner = $("resultBanner");
-  const icon = $("resultIcon");
-  const vs = $("resCompareSymbol");
-  const missingPanel = $("missingPanel");
-  const btnRetry = $("btnRetryMissing");
-  const ejectNotice = $("resultAutoEjectNotice");
-
-  AppState.lastResultDriveLetter = report.source_drive_letter || AppState.activeSourceDriveLetter || "";
-  AppState.lastResultSourceLabel = report.source_label || AppState.activeSourceLabel || AppState.lastResultDriveLetter;
-
-  $("resDestLabel").textContent = report.has_backup
-    ? "Destino + Backup (Confirmados)"
-    : "Destino (Confirmados)";
-
-  $("resExpectedCount").textContent = report.expected_count;
-  $("resExpectedBytes").textContent = formatBytes(report.total_bytes_expected);
-  $("resVerifiedCount").textContent = report.verified_count;
-  $("resVerifiedBytes").textContent = formatBytes(report.total_bytes_verified);
-  $("resPerfStats").textContent = `Tempo: ${formatDuration(report.elapsed_seconds)} • Velocidade média: ${formatSpeed(report.avg_speed_bps)} • Pico: ${formatSpeed(report.peak_speed_bps)}`;
-
-  if (report.matches) {
-    banner.className = "result-banner success";
-    icon.textContent = "✓";
-    $("resultTitle").textContent = "Descarga finalizada e verificada!";
-    $("resultSubtitle").textContent = report.has_backup
-      ? `Conferência 100% OK: ${report.verified_primary_count}/${report.expected_count} no destino principal e ${report.verified_backup_count}/${report.expected_count} no backup.`
-      : `Conferência 100% OK: os ${report.verified_count} arquivos no destino batem em quantidade e tamanho com a origem.`;
-    vs.textContent = "=";
-    vs.classList.remove("mismatch");
-    missingPanel.classList.add("hidden");
-    btnRetry.classList.add("hidden");
+  if (!isDone) {
+    $("miniPct").textContent = `${Math.round(ms.percent || 0)}%`;
+    $("miniSpeed").textContent = ms.speedText || "Pronto";
+    $("miniEta").textContent = ms.etaText || "";
+    const fill = $("miniProgressFill");
+    fill.style.width = `${Math.min(100, Math.max(0, ms.percent || 0))}%`;
+    fill.classList.toggle("paused", Boolean(ms.paused));
+    $("miniCountText").textContent = ms.countText || "";
   } else {
-    banner.className = "result-banner mismatch";
-    icon.textContent = "!";
-    $("resultTitle").textContent = report.cancelled
-      ? "Transferência interrompida — arquivos faltantes"
-      : "Divergência detectada na conferência!";
-    $("resultSubtitle").textContent = `${report.verified_count} de ${report.expected_count} arquivos confirmados. Faltam ${report.missing_count} ${report.missing_count === 1 ? "arquivo" : "arquivos"}.`;
-    vs.textContent = "≠";
-    vs.classList.add("mismatch");
-    missingPanel.classList.remove("hidden");
-    $("missingHeaderTitle").textContent = `${report.missing_count} ${report.missing_count === 1 ? "arquivo faltante ou divergente" : "arquivos faltantes ou divergentes"}`;
+    const chk = $("miniDoneIcon");
+    chk.textContent = ms.ok ? "✓" : "!";
+    chk.classList.toggle("warn", !ms.ok);
+    $("miniDoneTitle").textContent = ms.doneTitle || "Descarga concluída!";
+    $("miniDoneSub").textContent = ms.doneSub || "";
 
-    const listEl = $("missingList");
-    listEl.innerHTML = "";
-    (report.missing_items || []).forEach((item) => {
-      const div = document.createElement("div");
-      div.className = "missing-item";
-      div.innerHTML = `
-        <span class="mono truncate" title="${escapeHtml(item.rel_path)}">${escapeHtml(item.source_name)}</span>
-        <span class="missing-reason">${escapeHtml(item.reason)}</span>
-      `;
-      listEl.appendChild(div);
-    });
-
-    btnRetry.textContent = `Refazer cópia dos arquivos faltantes (${report.missing_count})`;
-    btnRetry.classList.remove("hidden");
+    const btnEj = $("btnMiniEject");
+    if (ms.ejectDriveId) {
+      btnEj.classList.remove("hidden");
+      btnEj.disabled = false;
+      $("btnMiniEjectText").textContent = `Ejetar ${ms.ejectLabel || ms.ejectDriveId}`;
+    } else {
+      btnEj.classList.add("hidden");
+    }
   }
+}
 
-  // Eject status strip & Prominent Eject Button on Transfer Complete Screen
-  const isMtpReport = Boolean(report.source_path && report.source_path.startsWith("mtp://"));
-  const canEject = !isMtpReport && Boolean(AppState.lastResultDriveLetter) && !Boolean(report.auto_ejected);
-  if (report.auto_eject_message) {
-    ejectNotice.textContent = report.auto_ejected
-      ? `✓ ${report.auto_eject_message}`
-      : `▲ Ejeção automática: ${report.auto_eject_message}`;
-    ejectNotice.className = `auto-eject-notice${report.auto_ejected ? "" : " warn"}`;
-    ejectNotice.classList.remove("hidden");
-  } else if (isMtpReport && report.matches) {
-    ejectNotice.textContent = "✓ Transferência da câmera USB conferida — já pode desconectar o cabo com segurança.";
-    ejectNotice.className = "auto-eject-notice";
-    ejectNotice.classList.remove("hidden");
-  } else if (canEject) {
-    ejectNotice.textContent = `Cartão ${AppState.lastResultSourceLabel} ainda está conectado ao leitor — pronto para ejetar com segurança.`;
-    ejectNotice.className = "auto-eject-notice warn";
-    ejectNotice.classList.remove("hidden");
-  } else {
-    ejectNotice.classList.add("hidden");
+async function enterMinimalMode() {
+  if (AppState.isTogglingMinimal || AppState.isMinimalMode || !api()) return;
+  AppState.isTogglingMinimal = true;
+  try {
+    AppState.isMinimalMode = true;
+    document.body.classList.add("minimal-mode");
+    $("miniModeShell").classList.remove("hidden");
+    renderMiniModeUI();
+    await api().set_minimal_mode(true);
+  } catch (_) {
+  } finally {
+    AppState.isTogglingMinimal = false;
   }
+}
 
-  if (report.auto_ejected) {
-    AppState.drives = await api().list_drives();
-    AppState.activeSourcePath = "";
-    AppState.activeSourceLabel = "";
-    AppState.activeSourceIsRemovable = false;
-    AppState.activeSourceDriveLetter = "";
-    AppState.lastResultDriveLetter = "";
-    AppState.scan = null;
-    AppState.selectedExts.clear();
-    renderDrives();
-    renderScanUI();
+async function exitMinimalMode() {
+  if (AppState.isTogglingMinimal || !api()) return;
+  if (!AppState.isMinimalMode && !document.body.classList.contains("minimal-mode")) return;
+  AppState.isTogglingMinimal = true;
+  try {
+    AppState.isMinimalMode = false;
+    $("miniModeShell").classList.add("hidden");
+    document.body.classList.remove("minimal-mode");
+    await api().set_minimal_mode(false);
+    const redraw = () => {
+      if (AppState.viewMode === "transfer") {
+        renderTransferWorkspace();
+        redrawActiveTransferChart();
+      }
+    };
+    requestAnimationFrame(redraw);
+    setTimeout(redraw, 140);
+  } catch (_) {
+    AppState.isMinimalMode = false;
+    $("miniModeShell").classList.add("hidden");
+    document.body.classList.remove("minimal-mode");
+  } finally {
+    AppState.isTogglingMinimal = false;
   }
-
-  const btnResEject = $("btnResultEject");
-  btnResEject.classList.toggle("hidden", !canEject);
-  btnResEject.disabled = false;
-  if (canEject) {
-    $("btnResultEjectText").textContent = `Ejetar Cartão (${AppState.lastResultSourceLabel}) com Segurança`;
-  }
-
-  $("btnResultOpenBackup").classList.toggle("hidden", !report.backup_destination);
-
-  // Sync Minimalist Mode completed state
-  AppState.miniState = {
-    mode: "done_single",
-    title: AppState.lastResultSourceLabel || "Eder Imports • Descarga",
-    subtitle: report.matches ? "Conferência 100% OK" : "Verifique os arquivos",
-    percent: 100,
-    speedText: "",
-    etaText: "",
-    countText: "",
-    paused: false,
-    ok: Boolean(report.matches),
-    doneTitle: report.matches ? "Descarga concluída!" : "Divergência detectada!",
-    doneSub: `${report.verified_count}/${report.expected_count} arquivos • ${formatBytes(report.total_bytes_verified)}`,
-    ejectDriveId: canEject ? AppState.lastResultDriveLetter : "",
-    ejectLabel: canEject ? AppState.lastResultSourceLabel : "",
-  };
-  if (AppState.isMinimalMode) renderMiniModeUI();
-
-  // Refresh state & suggested sequence for next card
-  const st = await api().get_state();
-  AppState.history = st.history || [];
-  AppState.prefixSequences = st.prefix_sequences || {};
-  AppState.renameManualOverride = false;
-  await refreshSuggestedStartNumber(true);
-  renderHistoryCount();
-  await refreshDiskSpace();
-  if (AppState.backupDestination) {
-    await refreshBackupDiskSpace();
-  }
-};
+}
 
 /* ---------------- Built-in Auto-Updater ---------------- */
 
@@ -1878,9 +1988,7 @@ async function checkForUpdates(silent = false) {
       if (statusEl) {
         statusEl.textContent = `⬆ Nova versão v${info.latest_version} disponível!`;
       }
-      if (!silent) {
-        openUpdateModal(info);
-      }
+      if (!silent) openUpdateModal(info);
     } else if (!silent && statusEl) {
       statusEl.textContent = `✓ Você já está na versão mais recente (v${AppState.version.split(" ")[0]}).`;
     }
@@ -1933,22 +2041,22 @@ function openHistoryModal() {
   list.innerHTML = "";
   const items = AppState.history || [];
   if (items.length === 0) {
-    list.innerHTML = `<div class="drive-empty-hint">Nenhuma descarga registrada ainda.</div>`;
+    list.innerHTML = `<div style="text-align:center;padding:24px;color:var(--text-secondary);">Nenhuma descarga registrada ainda.</div>`;
   } else {
     items.forEach((h) => {
       const div = document.createElement("div");
       div.className = "history-item";
-      const bkpNote = h.backup_destination ? ` + Backup (${h.backup_destination})` : "";
+      const bkpNote = h.backup_destination ? ` + Backup` : "";
       div.innerHTML = `
-        <div style="min-width:0">
-          <div class="history-title">${escapeHtml(h.source_label)} → ${escapeHtml(h.destination)}${escapeHtml(bkpNote)}</div>
+        <div style="min-width:0;">
+          <div class="history-title truncate">${escapeHtml(h.source_label)} → ${escapeHtml(h.destination)}${bkpNote}</div>
           <div class="history-sub mono">${escapeHtml(h.timestamp)} • ${h.copied_count}/${h.expected_count} arquivos • ${formatBytes(h.total_bytes)}</div>
         </div>
-        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0">
+        <div style="display:flex;align-items:center;gap:8px;flex-shrink:0;">
           <span class="${h.verified ? "history-status-ok" : "history-status-warn"}">
             ${h.verified ? "✓ Verificado" : "⚠ Parcial"}
           </span>
-          <button class="btn-secondary">Usar destino</button>
+          <button class="btn-sec-sm">Usar destino</button>
         </div>
       `;
       div.querySelector("button").addEventListener("click", async () => {
@@ -1962,53 +2070,22 @@ function openHistoryModal() {
   $("historyModal").classList.remove("hidden");
 }
 
-/* ---------------- Helper to build current transfer config ---------------- */
-
-function buildCurrentTransferConfig() {
-  return {
-    destination: AppState.destination,
-    backup_enabled: AppState.backupEnabled,
-    backup_destination: AppState.backupEnabled ? AppState.backupDestination : "",
-    auto_eject: AppState.autoEject,
-    selected_extensions: Array.from(AppState.selectedExts),
-    rename_enabled: AppState.renameEnabled,
-    rename_prefix: AppState.renamePrefix,
-    rename_start_number: Number(AppState.renameStartNumber) || 1,
-    manual_start_number: Boolean(AppState.renameManualOverride),
-    source_label: AppState.activeSourceLabel,
-    date_from: AppState.filterDateFrom,
-    date_to: AppState.filterDateTo,
-    selected_dates: Array.from(AppState.selectedDates),
-  };
-}
-
 /* ---------------- Event Wiring ---------------- */
 
 function bindEvents() {
-  // Custom 4-button window titlebar
+  // Custom titlebar
   $("btnWinMinimal").addEventListener("click", enterMinimalMode);
   $("btnWinMinimize").addEventListener("click", () => api().window_minimize());
   $("btnWinMaximize").addEventListener("click", () => api().window_toggle_maximize());
   $("btnWinClose").addEventListener("click", () => api().window_close());
   $("winTitlebarDrag").addEventListener("dblclick", () => api().window_toggle_maximize());
 
-  // Minimalist Mode restore & quick eject
-  $("btnMiniExpand").addEventListener("mousedown", (e) => {
-    e.stopPropagation();
-  });
-  $("btnMiniExpand").addEventListener("click", (e) => {
-    e.stopPropagation();
-    exitMinimalMode();
-  });
-  $("miniDragHeader").addEventListener("dblclick", (e) => {
-    e.stopPropagation();
-    exitMinimalMode();
-  });
+  // Minimalist Mode controls
+  $("btnMiniExpand").addEventListener("mousedown", (e) => e.stopPropagation());
+  $("btnMiniExpand").addEventListener("click", (e) => { e.stopPropagation(); exitMinimalMode(); });
+  $("miniDragHeader").addEventListener("dblclick", (e) => { e.stopPropagation(); exitMinimalMode(); });
   $("miniClickBody").addEventListener("click", exitMinimalMode);
-  $("btnMiniDoneExpand").addEventListener("click", (e) => {
-    e.stopPropagation();
-    exitMinimalMode();
-  });
+  $("btnMiniDoneExpand").addEventListener("click", (e) => { e.stopPropagation(); exitMinimalMode(); });
   $("btnMiniEject").addEventListener("click", async (e) => {
     e.stopPropagation();
     const driveId = AppState.miniState.ejectDriveId;
@@ -2020,21 +2097,6 @@ function bindEvents() {
       AppState.miniState.ejectDriveId = "";
       AppState.miniState.doneSub = `✓ Cartão ${driveId} ejetado com segurança!`;
       AppState.drives = await api().list_drives();
-      if (driveId.toUpperCase() === AppState.activeSourceDriveLetter.toUpperCase()) {
-        AppState.activeSourcePath = "";
-        AppState.activeSourceDriveLetter = "";
-        AppState.activeSourceIsRemovable = false;
-        AppState.scan = null;
-        renderScanUI();
-      }
-      if (driveId.toUpperCase() === AppState.lastResultDriveLetter.toUpperCase()) {
-        AppState.lastResultDriveLetter = "";
-        $("btnResultEject").classList.add("hidden");
-        const ejectNotice = $("resultAutoEjectNotice");
-        ejectNotice.textContent = `✓ ${res.message}`;
-        ejectNotice.className = "auto-eject-notice";
-        ejectNotice.classList.remove("hidden");
-      }
       renderDrives();
       renderMiniModeUI();
     } else {
@@ -2043,165 +2105,32 @@ function bindEvents() {
     }
   });
 
-  // Shortcuts inside Transfer & Queue modals to enter Minimalist Mode
-  $("btnTransferMinimal").addEventListener("click", enterMinimalMode);
-  $("btnQueueMinimal").addEventListener("click", enterMinimalMode);
-
-  // Escape key exits Minimalist Mode safely at any time
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && AppState.isMinimalMode) {
-      exitMinimalMode();
-    }
+    if (e.key === "Escape" && AppState.isMinimalMode) exitMinimalMode();
   });
 
   $("btnCloseBanner").addEventListener("click", hideBanner);
 
-  // Queue topbar toggle & drawer controls
-  $("btnToggleQueuePanel").addEventListener("click", () => {
+  // Topbar actions
+  $("btnToggleQueueView").addEventListener("click", () => {
     if (AppState.queue.running) {
-      AppState.queueModalMinimizedForAdd = false;
-      $("queueRunningBanner").classList.add("hidden");
-      $("queueExecModal").classList.remove("hidden");
-      return;
-    }
-    AppState.queueDrawerOpen = !AppState.queueDrawerOpen;
-    renderQueueUI();
-  });
-
-  $("btnCloseQueueDrawer").addEventListener("click", () => {
-    AppState.queueDrawerOpen = false;
-    $("queueDrawer").classList.add("hidden");
-  });
-
-  $("btnClearQueue").addEventListener("click", async () => {
-    const res = await api().queue_clear();
-    if (res && res.ok) {
-      AppState.queue = res.queue;
-      AppState.queueDrawerOpen = false;
-      renderQueueUI();
-      await refreshSuggestedStartNumber(true);
-      showBanner("Fila de importação limpa.");
-    }
-  });
-
-  // Add current card to Queue
-  $("btnAddToQueue").addEventListener("click", async () => {
-    await persistSettings();
-    const res = await api().queue_add_current(buildCurrentTransferConfig());
-    if (!res || !res.ok) {
-      showBanner((res && res.error) || "Não foi possível adicionar à fila.", true);
-      return;
-    }
-    AppState.queue = res.queue;
-    AppState.queueDrawerOpen = true;
-    AppState.renameManualOverride = false;
-    renderQueueUI();
-    await refreshSuggestedStartNumber(true);
-    const seqNote = res.job && res.job.predicted_range_label ? ` (${res.job.predicted_range_label})` : "";
-    showBanner(`${res.job.source_label} adicionado à fila${seqNote}! Selecione outro cartão ou clique em Iniciar Fila.`);
-  });
-
-  // Start Queue
-  $("btnStartQueue").addEventListener("click", async () => {
-    AppState.queueSpeedSamples = [];
-    AppState.queuePeakSpeedMBs = 0;
-    AppState.lastQueueJobId = "";
-    AppState.queueModalMinimizedForAdd = false;
-    const res = await api().queue_start();
-    if (!res || !res.ok) {
-      showBanner((res && res.error) || "Não foi possível iniciar a fila.", true);
-      return;
-    }
-    AppState.queue = res.queue;
-    $("resultModal").classList.add("hidden");
-    $("queueResultModal").classList.add("hidden");
-    $("queueExecModal").classList.remove("hidden");
-    renderQueueExecJobsList(AppState.queue.jobs || []);
-    requestAnimationFrame(() => drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, false));
-  });
-
-  // Queue execution modal actions
-  $("btnAddMoreWhileRunning").addEventListener("click", () => {
-    AppState.queueModalMinimizedForAdd = true;
-    $("queueExecModal").classList.add("hidden");
-    $("queueRunningBanner").classList.remove("hidden");
-    showBanner("Selecione outro cartão na esquerda e clique em '＋ Adicionar à Fila' enquanto a cópia continua!");
-  });
-
-  $("btnReturnToQueueModal").addEventListener("click", () => {
-    AppState.queueModalMinimizedForAdd = false;
-    $("queueRunningBanner").classList.add("hidden");
-    $("queueExecModal").classList.remove("hidden");
-  });
-
-  $("btnQueuePauseResume").addEventListener("click", async () => {
-    if (AppState.queue.paused) {
-      await api().queue_resume();
-      $("btnQueuePauseResume").textContent = "Pausar";
+      setViewMode(AppState.viewMode === "transfer" ? "wizard" : "transfer");
+    } else if (AppState.lastQueueSummary) {
+      openResultModal(AppState.lastQueueSummary);
     } else {
-      await api().queue_pause();
-      $("btnQueuePauseResume").textContent = "Continuar";
+      showBanner("Nenhuma fila em andamento. Avance pelas etapas para iniciar ou programar cartões!");
     }
   });
+  $("btnReturnToTransfer").addEventListener("click", () => setViewMode("transfer"));
 
-  $("btnQueueSkip").addEventListener("click", async () => {
-    await api().queue_skip_current();
-  });
-
-  $("btnQueueCancel").addEventListener("click", async () => {
-    $("btnQueueCancel").disabled = true;
-    await api().queue_cancel();
-    setTimeout(() => {
-      $("btnQueueCancel").disabled = false;
-    }, 1000);
-  });
-
-  $("btnQueueRetryMissing").addEventListener("click", async () => {
-    const res = await api().queue_retry_missing();
-    if (!res || !res.ok) {
-      showBanner((res && res.error) || "Não foi possível refazer os faltantes.", true);
-      return;
-    }
-    $("queueResultModal").classList.add("hidden");
-    $("queueExecModal").classList.remove("hidden");
-  });
-
-  $("btnQueueEjectAll").addEventListener("click", async () => {
-    const jobs = (AppState.lastQueueSummary && AppState.lastQueueSummary.jobs) || [];
-    const toEject = jobs.filter(
-      (j) =>
-        j.source_drive_id &&
-        !j.auto_ejected &&
-        AppState.drives.some((d) => d.path === j.source_drive_id)
-    );
-    $("btnQueueEjectAll").disabled = true;
-    for (const j of toEject) {
-      const res = await api().eject_drive(j.source_drive_id);
-      if (res.ok) j.auto_ejected = true;
-    }
-    AppState.drives = await api().list_drives();
-    renderDrives();
-    renderQueueResultJobsList(jobs);
-    showBanner("Cartões restantes ejetados com segurança!");
-  });
-
-  $("btnQueueResultDone").addEventListener("click", async () => {
-    $("queueResultModal").classList.add("hidden");
-    await api().queue_clear();
-    AppState.queue = await api().queue_get_state();
-    AppState.queueDrawerOpen = false;
-    renderQueueUI();
-    syncMiniIdleState();
-  });
-
-  // Topbar switches
   $("btnToggleAutoEject").addEventListener("click", async () => {
     AppState.autoEject = !AppState.autoEject;
     renderAutoEjectButton();
     await persistSettings();
+    if (AppState.currentStep === 4) syncStep4Context();
     showBanner(
       AppState.autoEject
-        ? "Auto-ejetar ativado: o cartão será ejetado com segurança ao finalizar 100%."
+        ? "Auto-ejetar ativado: cada cartão será ejetado automaticamente ao finalizar 100%."
         : "Auto-ejetar desativado."
     );
   });
@@ -2213,41 +2142,54 @@ function bindEvents() {
     showBanner(AppState.voiceEnabled ? "Avisos de voz ativados." : "Avisos de voz silenciados.");
   });
 
-  $("btnRefreshDrives").addEventListener("click", async () => {
+  const refreshDrivesFn = async () => {
     AppState.drives = await api().list_drives();
     renderDrives();
-    showBanner("Lista de cartões e unidades atualizada.");
+    showBanner("Lista de cartões e câmeras atualizada.");
+  };
+  $("btnRefreshDrives").addEventListener("click", refreshDrivesFn);
+  $("btnStep1Refresh").addEventListener("click", refreshDrivesFn);
+
+  // Stepper pills click (allow jumping back or forward if valid)
+  [1, 2, 3, 4].forEach((n) => {
+    $(`stepPill${n}`).addEventListener("click", () => {
+      if (n < AppState.currentStep) {
+        goToStep(n);
+      } else if (n > AppState.currentStep) {
+        let ok = true;
+        for (let k = 1; k < n; k++) {
+          if (!canAdvanceFromStep(k)) { ok = false; break; }
+        }
+        if (ok) goToStep(n);
+      }
+    });
   });
 
-  $("btnEmptyRefresh").addEventListener("click", async () => {
-    AppState.drives = await api().list_drives();
-    renderDrives();
-    const firstCard = AppState.drives.find((d) => d.is_removable);
-    if (firstCard) {
-      await selectSource(firstCard.path, `${firstCard.letter} ${firstCard.label}`, true, firstCard.letter);
+  // BIG RED VOLTAR / BIG GREEN AVANÇAR BUTTONS
+  $("btnWizardBack").addEventListener("click", () => {
+    if (AppState.currentStep > 1) goToStep(AppState.currentStep - 1);
+  });
+
+  $("btnWizardNext").addEventListener("click", async () => {
+    if (!canAdvanceFromStep(AppState.currentStep)) return;
+    if (AppState.currentStep < 4) {
+      goToStep(AppState.currentStep + 1);
     } else {
-      showBanner("Nenhum cartão removível encontrado no momento.", true);
+      await startOrEnqueueCurrent();
     }
   });
 
-  const pickSourceFolder = async () => {
+  // Step 1 controls
+  $("btnPickSourceFolder").addEventListener("click", async () => {
     const res = await api().pick_folder("Selecionar pasta de origem (cartão ou diretório)");
     if (res && res.path) {
       const name = res.path.split(/[\\/]/).filter(Boolean).pop() || res.path;
       const driveMatch = AppState.drives.find(
-        (d) => d.is_removable && (res.path === d.path || res.path.startsWith(d.path + "/"))
+        (d) => d.is_removable && res.path.toUpperCase().startsWith(d.letter.toUpperCase())
       );
-      await selectSource(
-        res.path,
-        name,
-        Boolean(driveMatch),
-        driveMatch ? driveMatch.path : ""
-      );
+      await selectSource(res.path, name, Boolean(driveMatch), driveMatch ? driveMatch.letter : "");
     }
-  };
-
-  $("btnPickSourceFolder").addEventListener("click", pickSourceFolder);
-  $("btnEmptyPickFolder").addEventListener("click", pickSourceFolder);
+  });
 
   $("btnRescanSource").addEventListener("click", async () => {
     AppState.drives = await api().list_drives();
@@ -2262,12 +2204,10 @@ function bindEvents() {
     }
   });
 
-  // Left-panel Eject button
   $("btnEjectSource").addEventListener("click", async () => {
     if (!AppState.activeSourceDriveLetter) return;
     const letter = AppState.activeSourceDriveLetter;
     $("btnEjectSource").disabled = true;
-    showBanner(`Ejetando cartão ${letter} com segurança...`);
     try {
       const res = await api().eject_drive(letter);
       showBanner(res.message, !res.ok);
@@ -2275,66 +2215,219 @@ function bindEvents() {
         AppState.drives = await api().list_drives();
         AppState.activeSourcePath = "";
         AppState.activeSourceLabel = "";
-        AppState.activeSourceIsRemovable = false;
         AppState.activeSourceDriveLetter = "";
+        AppState.activeSourceIsRemovable = false;
         AppState.scan = null;
         AppState.selectedExts.clear();
         renderDrives();
         renderScanUI();
-        syncMiniIdleState();
       }
     } finally {
       $("btnEjectSource").disabled = false;
     }
   });
 
-  // Result Modal Eject button (updates IN-PLACE so user keeps seeing verification receipt!)
-  $("btnResultEject").addEventListener("click", async () => {
-    const letter = AppState.lastResultDriveLetter || AppState.activeSourceDriveLetter;
-    if (!letter) return;
-    const btnRes = $("btnResultEject");
-    btnRes.disabled = true;
-    $("btnResultEjectText").textContent = `Ejetando ${letter}...`;
-    try {
-      const res = await api().eject_drive(letter);
-      const notice = $("resultAutoEjectNotice");
-      if (res.ok) {
-        notice.textContent = `✓ ${res.message}`;
-        notice.className = "auto-eject-notice";
-        notice.classList.remove("hidden");
-        btnRes.classList.add("hidden");
-        AppState.lastResultDriveLetter = "";
-        AppState.drives = await api().list_drives();
-        if (letter.toUpperCase() === AppState.activeSourceDriveLetter.toUpperCase()) {
-          AppState.activeSourcePath = "";
-          AppState.activeSourceLabel = "";
-          AppState.activeSourceIsRemovable = false;
-          AppState.activeSourceDriveLetter = "";
-          AppState.scan = null;
-          AppState.selectedExts.clear();
-          renderScanUI();
-        }
-        renderDrives();
-        showBanner(res.message);
-      } else {
-        notice.textContent = `▲ ${res.message}`;
-        notice.className = "auto-eject-notice warn";
-        notice.classList.remove("hidden");
-        btnRes.disabled = false;
-        $("btnResultEjectText").textContent = `Ejetar Cartão (${AppState.lastResultSourceLabel}) com Segurança`;
-      }
-    } catch (err) {
-      btnRes.disabled = false;
-      showBanner(`Erro ao ejetar: ${err}`, true);
+  $("btnClearPreQueue").addEventListener("click", async () => {
+    const res = await api().queue_clear();
+    if (res && res.ok) {
+      AppState.queue = res.queue;
+      renderQueueBadgesAndPreQueue();
+      renderDrives();
+      showBanner("Fila programada limpa.");
     }
   });
 
-  // Credits & About modal (WhatsApp only) + Auto-Updater controls
+  $("btnStartPreQueue").addEventListener("click", async () => {
+    const res = await api().queue_start();
+    if (!res || !res.ok) {
+      showBanner((res && res.error) || "Não foi possível iniciar a fila.", true);
+      return;
+    }
+    AppState.queue = res.queue;
+    AppState.speedSamples = [];
+    AppState.peakSpeedMBs = 0;
+    AppState.lastActiveJobId = "";
+    AppState.lastProgressData = null;
+    setViewMode("transfer");
+    renderTransferWorkspace();
+  });
+
+  // Step 2 controls
+  $("btnSelectAllTypes").addEventListener("click", () => {
+    if (!AppState.scan || !AppState.scan.groups) return;
+    AppState.scan.groups.forEach((g) => AppState.selectedExts.add(g.ext));
+    renderScanUI();
+    updateSpaceCalculation();
+  });
+  $("btnClearAllTypes").addEventListener("click", () => {
+    AppState.selectedExts.clear();
+    renderScanUI();
+    updateSpaceCalculation();
+  });
+  const onDateRangeChange = () => {
+    AppState.selectedDates.clear();
+    AppState.filterDateFrom = $("filterDateFrom").value || "";
+    AppState.filterDateTo = $("filterDateTo").value || "";
+    applyDateFilter();
+  };
+  $("filterDateFrom").addEventListener("change", onDateRangeChange);
+  $("filterDateTo").addEventListener("change", onDateRangeChange);
+  $("btnClearDateFilter").addEventListener("click", clearDateFilter);
+
+  // Step 3 controls (Destination & Backup)
+  $("btnChooseDest").addEventListener("click", async () => {
+    const res = await api().pick_folder("Escolher pasta de destino para a descarga", AppState.destination);
+    if (res && res.path) await setDestination(res.path);
+  });
+  $("btnOpenDestExplorer").addEventListener("click", () => {
+    if (AppState.destination) api().open_in_explorer(AppState.destination);
+  });
+  $("chkBackupEnabled").addEventListener("change", async (e) => {
+    AppState.backupEnabled = e.target.checked;
+    updateBackupVisibility();
+    if (AppState.backupEnabled && AppState.backupDestination) await refreshBackupDiskSpace();
+    await persistSettings();
+  });
+  $("btnChooseBackup").addEventListener("click", async () => {
+    const res = await api().pick_folder(
+      "Escolher pasta de backup (2º HD)",
+      AppState.backupDestination || AppState.destination
+    );
+    if (res && res.path) await setBackupDestination(res.path);
+  });
+  $("btnOpenBackupExplorer").addEventListener("click", () => {
+    if (AppState.backupDestination) api().open_in_explorer(AppState.backupDestination);
+  });
+
+  // Step 4 controls (Rename + Pre-Queue)
+  $("chkRenameEnabled").addEventListener("change", async (e) => {
+    AppState.renameEnabled = e.target.checked;
+    if (AppState.renameEnabled && AppState.destination && !AppState.renamePrefixEditedForDest) {
+      AppState.renamePrefix = folderNameAsPrefix(AppState.destination);
+      $("renamePrefix").value = AppState.renamePrefix;
+    }
+    updateRenameVisibility();
+    if (AppState.renameEnabled) {
+      AppState.renameManualOverride = false;
+      await refreshSuggestedStartNumber(true);
+    }
+    await persistSettings();
+  });
+  $("renamePrefix").addEventListener("input", async (e) => {
+    const input = e.target;
+    const caret = input.selectionStart;
+    const cleaned = sanitizePrefixLive(input.value);
+    if (input.value !== cleaned) {
+      input.value = cleaned;
+      if (caret !== null) input.setSelectionRange(caret, caret);
+    }
+    AppState.renamePrefix = cleaned;
+    AppState.renamePrefixEditedForDest = true;
+    AppState.renameManualOverride = false;
+    await refreshSuggestedStartNumber(true);
+    await persistSettings();
+  });
+  $("renameStartNumber").addEventListener("input", async (e) => {
+    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
+    AppState.renameStartNumber = val;
+    AppState.renameManualOverride = val !== AppState.renameSuggestedStart;
+    updateSeqMemoryHint();
+    updateRenamePreview();
+    await persistSettings();
+  });
+  $("btnAddAnotherBeforeStart").addEventListener("click", addCurrentBeforeStart);
+
+  // Transfer Workspace controls (Single + TeraCopy Multi)
+  $("btnAddQueueFromSingle").addEventListener("click", openWizardForAdditionalQueueItem);
+  $("btnAddQueueFromMulti").addEventListener("click", openWizardForAdditionalQueueItem);
+  $("btnSingleMinimal").addEventListener("click", enterMinimalMode);
+  $("btnMultiMinimal").addEventListener("click", enterMinimalMode);
+
+  const togglePause = async () => {
+    if (AppState.queue.paused) await api().queue_resume();
+    else await api().queue_pause();
+  };
+  $("btnSinglePause").addEventListener("click", togglePause);
+  $("btnMultiPause").addEventListener("click", togglePause);
+
+  $("btnMultiSkip").addEventListener("click", async () => {
+    await api().queue_skip_current();
+  });
+
+  const cancelQueue = async () => {
+    $("btnSingleCancel").disabled = true;
+    $("btnMultiCancel").disabled = true;
+    await api().queue_cancel();
+    setTimeout(() => {
+      $("btnSingleCancel").disabled = false;
+      $("btnMultiCancel").disabled = false;
+    }, 1000);
+  };
+  $("btnSingleCancel").addEventListener("click", cancelQueue);
+  $("btnMultiCancel").addEventListener("click", cancelQueue);
+
+  // Result Modal controls
+  $("btnResRetryMissing").addEventListener("click", async () => {
+    const res = await api().queue_retry_missing();
+    if (!res || !res.ok) {
+      showBanner((res && res.error) || "Não foi possível refazer os faltantes.", true);
+      return;
+    }
+    $("resultModal").classList.add("hidden");
+    setViewMode("transfer");
+  });
+
+  $("btnResEjectAll").addEventListener("click", async () => {
+    const jobs = (AppState.lastQueueSummary && AppState.lastQueueSummary.jobs) || [];
+    const toEject = jobs.filter(
+      (j) =>
+        j.source_drive_id &&
+        !j.auto_ejected &&
+        AppState.drives.some(
+          (d) =>
+            d.path === j.source_drive_id ||
+            d.letter.toUpperCase() === j.source_drive_id.toUpperCase()
+        )
+    );
+    $("btnResEjectAll").disabled = true;
+    for (const j of toEject) {
+      const res = await api().eject_drive(j.source_drive_id);
+      if (res.ok) j.auto_ejected = true;
+    }
+    AppState.drives = await api().list_drives();
+    renderDrives();
+    renderResultJobsList(jobs);
+    showBanner("Cartões ejetados com segurança!");
+  });
+
+  $("btnResDone").addEventListener("click", async () => {
+    $("resultModal").classList.add("hidden");
+    await api().queue_clear();
+    AppState.queue = await api().queue_get_state();
+    AppState.lastQueueSummary = null;
+    AppState.activeSourcePath = "";
+    AppState.activeSourceLabel = "";
+    AppState.activeSourceDriveLetter = "";
+    AppState.activeSourceIsRemovable = false;
+    AppState.scan = null;
+    AppState.selectedExts.clear();
+    renderQueueBadgesAndPreQueue();
+    renderDrives();
+    renderScanUI();
+    syncMiniIdleState();
+    setViewMode("wizard");
+    goToStep(1);
+    showBanner(`Destino mantido (${AppState.destination || "pronto"}). Pode inserir o próximo cartão!`);
+  });
+
+  // History & About & Auto-Updater & WhatsApp (only Eder Imports + WhatsApp)
+  $("btnOpenHistory").addEventListener("click", openHistoryModal);
+  $("btnCloseHistory").addEventListener("click", () => $("historyModal").classList.add("hidden"));
+  $("btnOpenAbout").addEventListener("click", () => $("aboutModal").classList.remove("hidden"));
+  $("btnCloseAbout").addEventListener("click", () => $("aboutModal").classList.add("hidden"));
   const openWhatsApp = () => api().open_external_url("https://wa.me/5565981439896");
   $("btnFooterWhatsApp").addEventListener("click", openWhatsApp);
   $("btnAboutWhatsApp").addEventListener("click", openWhatsApp);
-  $("btnOpenAbout").addEventListener("click", () => $("aboutModal").classList.remove("hidden"));
-  $("btnCloseAbout").addEventListener("click", () => $("aboutModal").classList.add("hidden"));
 
   $("btnUpdateAvailable").addEventListener("click", () => {
     if (AppState.updateInfo) openUpdateModal(AppState.updateInfo);
@@ -2377,160 +2470,9 @@ function bindEvents() {
     $("updateModal").classList.add("hidden");
   });
 
-  // Date range inputs
-  const onDateRangeChange = () => {
-    AppState.selectedDates.clear();
-    AppState.filterDateFrom = $("filterDateFrom").value || "";
-    AppState.filterDateTo = $("filterDateTo").value || "";
-    applyDateFilter();
-  };
-  $("filterDateFrom").addEventListener("change", onDateRangeChange);
-  $("filterDateTo").addEventListener("change", onDateRangeChange);
-  $("btnClearDateFilter").addEventListener("click", clearDateFilter);
-
-  // Destination & Backup pickers
-  $("btnChooseDest").addEventListener("click", async () => {
-    const res = await api().pick_folder("Escolher pasta de destino para a descarga", AppState.destination);
-    if (res && res.path) {
-      await setDestination(res.path);
-    }
-  });
-  $("btnOpenDestExplorer").addEventListener("click", () => {
-    if (AppState.destination) api().open_in_explorer(AppState.destination);
-  });
-
-  $("chkBackupEnabled").addEventListener("change", async (e) => {
-    AppState.backupEnabled = e.target.checked;
-    updateBackupVisibility();
-    if (AppState.backupEnabled && AppState.backupDestination) {
-      await refreshBackupDiskSpace();
-    }
-    await persistSettings();
-  });
-
-  $("btnChooseBackup").addEventListener("click", async () => {
-    const res = await api().pick_folder(
-      "Escolher pasta de backup (2º local)",
-      AppState.backupDestination || AppState.destination
-    );
-    if (res && res.path) {
-      await setBackupDestination(res.path);
-    }
-  });
-  $("btnOpenBackupExplorer").addEventListener("click", () => {
-    if (AppState.backupDestination) api().open_in_explorer(AppState.backupDestination);
-  });
-
-  // Rename options (no spaces -> _, defaults to destination folder name, smart queue-aware start number!)
-  $("chkRenameEnabled").addEventListener("change", async (e) => {
-    AppState.renameEnabled = e.target.checked;
-    if (AppState.renameEnabled && AppState.destination && !AppState.renamePrefixEditedForDest) {
-      AppState.renamePrefix = folderNameAsPrefix(AppState.destination);
-      $("renamePrefix").value = AppState.renamePrefix;
-    }
-    updateRenameVisibility();
-    if (AppState.renameEnabled) {
-      AppState.renameManualOverride = false;
-      await refreshSuggestedStartNumber(true);
-    }
-    await persistSettings();
-  });
-
-  $("renamePrefix").addEventListener("input", async (e) => {
-    const input = e.target;
-    const caret = input.selectionStart;
-    const cleaned = sanitizePrefixLive(input.value);
-    if (input.value !== cleaned) {
-      input.value = cleaned;
-      if (caret !== null) input.setSelectionRange(caret, caret);
-    }
-    AppState.renamePrefix = cleaned;
-    AppState.renamePrefixEditedForDest = true;
-    AppState.renameManualOverride = false;
-    await refreshSuggestedStartNumber(true);
-    await persistSettings();
-  });
-
-  $("renameStartNumber").addEventListener("input", async (e) => {
-    const val = Math.max(1, parseInt(e.target.value, 10) || 1);
-    AppState.renameStartNumber = val;
-    AppState.renameManualOverride = val !== AppState.renameSuggestedStart;
-    updateSeqMemoryHint();
-    updateRenamePreview();
-    await persistSettings();
-  });
-
-  // Single-card Start Transfer
-  $("btnStartTransfer").addEventListener("click", async () => {
-    const { count } = getSelectedTotals();
-    if (count <= 0 || !AppState.destination) return;
-
-    await persistSettings();
-    openTransferDialog(false, count);
-
-    const res = await api().start_transfer(buildCurrentTransferConfig());
-    if (!res.ok) {
-      AppState.isTransferring = false;
-      $("transferModal").classList.add("hidden");
-      showBanner(res.error || "Não foi possível iniciar a descarga.", true);
-    }
-  });
-
-  // Single-card Transfer Controls
-  $("btnPauseResume").addEventListener("click", async () => {
-    if (AppState.isPaused) {
-      await api().resume_transfer();
-      $("btnPauseResume").textContent = "Pausar";
-    } else {
-      await api().pause_transfer();
-      $("btnPauseResume").textContent = "Continuar";
-    }
-  });
-
-  $("btnCancelTransfer").addEventListener("click", async () => {
-    $("btnCancelTransfer").disabled = true;
-    await api().cancel_transfer();
-  });
-
-  // Result Modal Actions
-  $("btnRetryMissing").addEventListener("click", async () => {
-    const res = await api().retry_missing();
-    if (!res.ok) {
-      showBanner(res.error || "Não foi possível refazer a cópia.", true);
-      return;
-    }
-    if (res.retrying_count > 0) {
-      openTransferDialog(true, res.retrying_count);
-    }
-  });
-
-  $("btnResultOpenFolder").addEventListener("click", () => {
-    if (AppState.destination) api().open_in_explorer(AppState.destination);
-  });
-
-  $("btnResultOpenBackup").addEventListener("click", () => {
-    if (AppState.backupDestination) api().open_in_explorer(AppState.backupDestination);
-  });
-
-  $("btnResultDone").addEventListener("click", () => {
-    $("resultModal").classList.add("hidden");
-    $("memoryBadge").classList.remove("hidden");
-    syncMiniIdleState();
-    showBanner(`Destino mantido (${AppState.destination}). Pode inserir o próximo cartão!`);
-  });
-
-  // History Modal
-  $("btnOpenHistory").addEventListener("click", openHistoryModal);
-  $("btnCloseHistory").addEventListener("click", () => {
-    $("historyModal").classList.add("hidden");
-  });
-
   window.addEventListener("resize", () => {
-    if (AppState.isTransferring && !AppState.isMinimalMode) {
-      drawSpeedChart("speedChartCanvas", AppState.speedSamples, AppState.peakSpeedMBs, AppState.isPaused);
-    }
-    if (AppState.queue.running && !AppState.queueModalMinimizedForAdd && !AppState.isMinimalMode) {
-      drawSpeedChart("queueSpeedChartCanvas", AppState.queueSpeedSamples, AppState.queuePeakSpeedMBs, AppState.queue.paused);
+    if (AppState.viewMode === "transfer" && !AppState.isMinimalMode) {
+      redrawActiveTransferChart();
     }
   });
 }

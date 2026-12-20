@@ -57,6 +57,7 @@ class QueueJob:
     # Runtime execution fields
     status: str = "pending"  # pending | running | done | error | skipped | cancelled
     progress_percent: float = 0.0
+    current_speed_bps: float = 0.0
     files_completed: int = 0
     bytes_copied: int = 0
     verified_count: int = 0
@@ -92,6 +93,7 @@ class QueueJob:
             "predicted_range_label": self.predicted_range_label,
             "status": self.status,
             "progress_percent": round(self.progress_percent, 1),
+            "current_speed_bps": round(self.current_speed_bps, 1),
             "files_completed": self.files_completed,
             "bytes_copied": self.bytes_copied,
             "verified_count": self.verified_count,
@@ -335,13 +337,28 @@ class ImportQueueManager:
             return {"ok": False, "error": "Nenhum arquivo correspondente aos filtros selecionados."}
 
         norm_src = _norm_folder(source_path)
+        norm_dst = _norm_folder(options.destination)
+        norm_exts = tuple(sorted(e.upper() for e in options.selected_extensions))
+        norm_dates = (
+            options.date_from or "",
+            options.date_to or "",
+            tuple(sorted(options.selected_dates or [])),
+        )
         with self._lock:
             for existing in self.jobs:
                 if existing.status in ("pending", "running") and _norm_folder(existing.source_path) == norm_src:
-                    return {
-                        "ok": False,
-                        "error": f"{source_label} já está na fila de importação.",
-                    }
+                    ex_dst = _norm_folder(existing.options.destination)
+                    ex_exts = tuple(sorted(e.upper() for e in existing.options.selected_extensions))
+                    ex_dates = (
+                        existing.options.date_from or "",
+                        existing.options.date_to or "",
+                        tuple(sorted(existing.options.selected_dates or [])),
+                    )
+                    if ex_dst == norm_dst and ex_exts == norm_exts and ex_dates == norm_dates:
+                        return {
+                            "ok": False,
+                            "error": f"{source_label} já está na fila com o mesmo destino e filtros.",
+                        }
 
             # If queue already finished previously, clean finished items before starting a fresh queue
             if not self._running and all(j.status != "pending" for j in self.jobs):
@@ -591,6 +608,7 @@ class ImportQueueManager:
 
                 def on_prog(data: dict[str, Any], _job=next_job, _idx=job_index) -> None:
                     _job.progress_percent = float(data.get("percent", 0.0) or 0.0)
+                    _job.current_speed_bps = float(data.get("speed_bps", 0.0) or 0.0)
                     _job.files_completed = int(data.get("files_completed", 0) or 0)
                     _job.bytes_copied = int(data.get("bytes_copied", 0) or 0)
                     with self._lock:
@@ -627,6 +645,7 @@ class ImportQueueManager:
                 next_job.expected_count = int(rep.get("expected_count", len(items)) or 0)
                 next_job.missing_count = int(rep.get("missing_count", 0) or 0)
 
+                next_job.current_speed_bps = 0.0
                 if was_skipped:
                     next_job.status = "skipped"
                 elif was_cancelled:

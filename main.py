@@ -24,6 +24,7 @@ from core.copier import (
 from core.drive_monitor import DriveInfo, DriveMonitor, eject_drive, get_disk_space, list_drives
 from core.queue_manager import ImportQueueManager
 from core.scanner import ScanResult, scan_source, summarize_files_by_filter
+from core.single_instance import SingleInstanceGuard
 from core.state import StateManager, get_config_dir
 from core.updater import UpdateDownloader, check_for_updates
 from core.voice import VoiceManager
@@ -576,6 +577,36 @@ class EderImportsMacAPI:
             manual_start_number=manual_start,
         )
 
+    def queue_enqueue_and_start(self, config: dict[str, Any]) -> dict[str, Any]:
+        """TeraCopy-style unified start: enqueue current card and immediately start queue if idle."""
+        added = self.queue_add_current(config)
+        if not added.get("ok"):
+            return added
+
+        if self.queue_mgr.is_running:
+            return {
+                "ok": True,
+                "started_now": False,
+                "queued_while_running": True,
+                "job": added.get("job"),
+                "queue": self.queue_mgr.get_snapshot(),
+            }
+
+        started = self.queue_mgr.start_queue()
+        if not started.get("ok"):
+            job = added.get("job")
+            if job and job.get("id"):
+                self.queue_mgr.remove_job(str(job["id"]))
+            return started
+
+        return {
+            "ok": True,
+            "started_now": True,
+            "queued_while_running": False,
+            "job": added.get("job"),
+            "queue": started.get("queue"),
+        }
+
     def queue_remove_job(self, job_id: str) -> dict[str, Any]:
         return self.queue_mgr.remove_job(job_id)
 
@@ -636,8 +667,13 @@ class EderImportsMacAPI:
 
 
 def main() -> None:
+    instance_guard = SingleInstanceGuard()
+    if not instance_guard.acquire():
+        sys.exit(0)
+
     if not UI_INDEX.exists():
         print(f"Erro: arquivo de interface não encontrado em {UI_INDEX}", file=sys.stderr)
+        instance_guard.release()
         sys.exit(1)
 
     api = EderImportsMacAPI()
@@ -662,7 +698,10 @@ def main() -> None:
     window.events.loaded += on_loaded
     window.events.closing += on_closing
 
-    webview.start(debug=False)
+    try:
+        webview.start(debug=False)
+    finally:
+        instance_guard.release()
 
 
 if __name__ == "__main__":

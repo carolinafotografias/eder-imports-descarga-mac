@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <!-- FLOATING MINIMALIST MODE SHELL (visible only when body.minimal-mode is active) -->
+  <!-- FLOATING MINIMALIST MODE SHELL -->
   <div class="mini-shell hidden" id="miniModeShell">
     <div class="mini-header" id="miniHeader">
       <div class="mini-brand pywebview-drag-region" id="miniDragHeader" title="Arraste para mover ou clique duas vezes para expandir">
@@ -28,7 +28,6 @@
     </div>
 
     <div class="mini-body" id="miniClickBody" title="Clique para voltar ao tamanho normal">
-      <!-- Active Progress View -->
       <div class="mini-progress-view" id="miniProgressView">
         <div class="mini-metrics-row">
           <div class="mini-pct mono" id="miniPct">0%</div>
@@ -46,7 +45,6 @@
         </div>
       </div>
 
-      <!-- Completed View -->
       <div class="mini-done-view hidden" id="miniDoneView">
         <div class="mini-done-top">
           <div class="mini-done-check" id="miniDoneIcon">✓</div>
@@ -70,12 +68,12 @@
 
   <!-- FULL APPLICATION SHELL -->
   <div class="app-shell" id="appShell">
-    <!-- Custom Frameless Window Titlebar with 4th Control (Minimalist Mode) -->
+    <!-- Custom Frameless Window Titlebar -->
     <div class="win-titlebar">
       <div class="win-titlebar-drag pywebview-drag-region" id="winTitlebarDrag">
         <span class="win-tb-monogram">EI</span>
         <span class="win-tb-title">Eder Imports — Descarga de Cartão de Memória</span>
-        <span class="version-pill mono" id="appVersionBadge">v1.7.0</span>
+        <span class="version-pill mono" id="appVersionBadge">v1.8.0</span>
       </div>
       <div class="win-controls">
         <button class="win-btn win-btn-minimal" id="btnWinMinimal" title="Modo Minimalista — Mini-janela no canto superior esquerdo">
@@ -96,12 +94,10 @@
       </div>
     </div>
 
-    <!-- Top Bar -->
+    <!-- Topbar -->
     <header class="topbar">
       <div class="brand">
-        <div class="brand-icon" aria-hidden="true">
-          <span class="brand-monogram">EI</span>
-        </div>
+        <div class="brand-icon" aria-hidden="true"><span class="brand-monogram">EI</span></div>
         <div class="brand-text">
           <span class="brand-name">Eder Imports</span>
           <span class="brand-divider">•</span>
@@ -111,58 +107,57 @@
 
       <div class="topbar-center">
         <div class="live-pill" id="monitorPill">
-          <span class="live-dot"></span>
+          <span class="live-dot" id="monitorLiveDot"></span>
           <span id="monitorStatusText">Leitor monitorado automaticamente</span>
         </div>
       </div>
 
       <div class="topbar-actions">
         <button class="btn-top update-top-btn hidden" id="btnUpdateAvailable" title="Nova versão disponível para baixar e instalar">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
             <path d="M12 19V5M5 12l7-7 7 7"/>
           </svg>
           <span id="btnUpdateAvailableText">Nova versão!</span>
         </button>
-        <button class="btn-top queue-top-btn" id="btnToggleQueuePanel" title="Abrir ou ocultar a Fila de Importação de vários cartões">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+        <button class="btn-top queue-top-btn" id="btnToggleQueueView" title="Ver fila / descarga em andamento">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
             <line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/>
             <line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/>
           </svg>
           Fila <span class="count-chip" id="queueCountChip">0</span>
         </button>
-        <button class="btn-top auto-eject-btn" id="btnToggleAutoEject" title="Ejetar cartão automaticamente ao finalizar a descarga">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+        <button class="btn-top auto-eject-btn" id="btnToggleAutoEject" title="Ejetar cartão automaticamente ao finalizar 100%">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
             <path d="M12 5l7 9H5l7-9zM5 19h14"/>
           </svg>
           <span id="autoEjectBtnLabel">Auto-ejetar</span>
         </button>
         <button class="btn-top voice-btn active" id="btnToggleVoice" title="Ativar ou silenciar avisos de voz">
-          <svg id="voiceIconOn" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg id="voiceIconOn" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
             <path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>
             <path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
           </svg>
-          <svg id="voiceIconOff" class="hidden" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <svg id="voiceIconOff" class="hidden" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
             <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/>
-            <line x1="23" y1="9" x2="17" y2="15"/>
-            <line x1="17" y1="9" x2="23" y2="15"/>
+            <line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/>
           </svg>
           <span id="voiceBtnLabel">Voz</span>
         </button>
         <button class="btn-top" id="btnRefreshDrives" title="Atualizar lista de cartões e unidades">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
             <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
           </svg>
           Atualizar
         </button>
         <button class="btn-top" id="btnOpenHistory" title="Ver histórico das descargas recentes">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
             <circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>
           </svg>
           Histórico <span class="count-chip" id="historyCountChip">0</span>
         </button>
         <button class="btn-top" id="btnOpenAbout" title="Sobre a Eder Imports e suporte">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1">
             <circle cx="12" cy="12" r="9"/><path d="M12 16v-4M12 8h.01"/>
           </svg>
           Sobre
@@ -170,15 +165,15 @@
       </div>
     </header>
 
-    <!-- Live Queue Running Strip (visible if user temporarily hides queue modal to add another card) -->
-    <div class="queue-running-banner hidden" id="queueRunningBanner">
-      <div class="qrb-left">
+    <!-- Live Strip when user is in the Wizard adding another card while a transfer is running -->
+    <div class="live-bg-strip hidden" id="liveQueueStrip">
+      <div class="lbs-left">
         <span class="live-dot"></span>
-        <strong id="qrbText">Fila em andamento...</strong>
-        <span class="mono" id="qrbMeta">0%</span>
+        <strong id="lbsTitle">Descarga em andamento...</strong>
+        <span class="mono lbs-meta" id="lbsMeta">0% • 0 MB/s</span>
       </div>
-      <div class="qrb-actions">
-        <button class="btn-primary-sm" id="btnReturnToQueueModal">Voltar ao progresso da fila</button>
+      <div class="lbs-actions">
+        <button class="btn-lbs-return" id="btnReturnToTransfer">Ver Descarga / Fila</button>
       </div>
     </div>
 
@@ -191,263 +186,437 @@
       <button class="event-banner-close" id="btnCloseBanner" title="Fechar">&times;</button>
     </div>
 
-    <!-- 3-Column Lightroom Library-Inspired Workspace -->
-    <main class="workspace">
-      <!-- LEFT PANEL: ORIGEM (CARDS & DRIVES + SELECTED CARD DETAILS) -->
-      <aside class="panel panel-left">
-        <div class="panel-header">
-          <span class="panel-title">ORIGEM</span>
-          <span class="panel-badge" id="cardCountBadge">0 cartões</span>
-        </div>
+    <!-- ================================================================== -->
+    <!-- VIEW A: 4-STEP MODULAR WIZARD                                      -->
+    <!-- ================================================================== -->
+    <section class="wizard-shell" id="wizardView">
+      <!-- 4-Step Stepper -->
+      <nav class="stepper-bar" id="stepperBar">
+        <button class="step-pill active" id="stepPill1" data-step="1">
+          <span class="step-num" id="stepNum1">1</span>
+          <span>1. Cartões</span>
+        </button>
+        <span class="step-arrow" id="stepArrow1">→</span>
+        <button class="step-pill" id="stepPill2" data-step="2">
+          <span class="step-num" id="stepNum2">2</span>
+          <span>2. Arquivos</span>
+        </button>
+        <span class="step-arrow" id="stepArrow2">→</span>
+        <button class="step-pill" id="stepPill3" data-step="3">
+          <span class="step-num" id="stepNum3">3</span>
+          <span>3. Destino e Backup</span>
+        </button>
+        <span class="step-arrow" id="stepArrow3">→</span>
+        <button class="step-pill" id="stepPill4" data-step="4">
+          <span class="step-num" id="stepNum4">4</span>
+          <span>4. Renomear e Baixar</span>
+        </button>
+      </nav>
 
-        <div class="panel-scroll left-sections">
-          <div>
-            <div class="section-label">Cartões e Câmeras USB</div>
-            <div id="removableDriveList" class="drive-list"></div>
-          </div>
+      <!-- Module Body -->
+      <main class="module-main">
+        <!-- STEP 1: CARTÕES E CÂMERAS USB (clean, no explanatory text) -->
+        <div class="module-inner" id="step1View">
+          <div class="step1-scroll">
+            <div id="removableDriveList" class="cards-grid"></div>
 
-          <div class="section-divider"></div>
-
-          <details class="other-drives-details" id="otherDrivesDetails">
-            <summary class="section-label clickable">Outros Volumes do Mac</summary>
-            <div id="fixedDriveList" class="drive-list compact"></div>
-          </details>
-
-          <!-- Selected Card Details + Camera & Photographer + Big Eject & Update Buttons -->
-          <div class="active-card-box hidden" id="activeSourceBox">
-            <div class="section-label">Cartão Selecionado</div>
-            <div class="active-card-title" id="activeSourceTitle">Nenhum cartão selecionado</div>
-            <div class="active-card-meta" id="activeSourceMeta"></div>
-            <div class="camera-info-pill hidden" id="activeCameraBox">
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/>
-                <circle cx="12" cy="13" r="4"/>
-              </svg>
-              <div class="camera-info-text">
-                <span class="camera-info-label">Câmera detectada</span>
-                <strong id="activeCameraModel">—</strong>
-                <span class="camera-photographer hidden" id="activePhotographer"></span>
+            <!-- Selected Card Summary & Camera Info -->
+            <div class="selected-detail-box hidden" id="activeSourceBox">
+              <div class="sd-info">
+                <div class="sd-cam-badge" id="sdCamIcon">📷</div>
+                <div style="min-width:0;flex:1;">
+                  <div class="sd-title truncate" id="activeSourceTitle">Nenhum cartão selecionado</div>
+                  <div class="sd-meta mono truncate" id="activeSourceMeta"></div>
+                  <div class="sd-cam-line hidden" id="activeCameraBox">
+                    <span class="sd-cam-tag" id="activeCameraModel">—</span>
+                    <span class="sd-photo-tag hidden" id="activePhotographer"></span>
+                  </div>
+                </div>
+              </div>
+              <div class="sd-actions">
+                <button class="btn-eject hidden" id="btnEjectSource" title="Ejetar cartão com segurança">
+                  ⏏ <span id="btnEjectSourceText">Ejetar Cartão</span>
+                </button>
+                <button class="btn-sec" id="btnRescanSource" title="Re-escanear arquivos deste cartão">↻ Re-escanear</button>
               </div>
             </div>
-            <div class="active-card-actions">
-              <button class="btn-eject full-width hidden" id="btnEjectSource" title="Ejetar cartão de memória com segurança">
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-                  <path d="M12 5l7 9H5l7-9zM5 19h14"/>
-                </svg>
-                <span id="btnEjectSourceText">Ejetar Cartão</span>
-              </button>
-              <button class="btn-secondary btn-lg full-width" id="btnRescanSource" title="Atualizar lista de arquivos deste cartão">
-                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8"/><path d="M21 3v5h-5"/>
-                </svg>
-                Atualizar
-              </button>
+
+            <!-- Scanning Banner inside Step 1 -->
+            <div class="inline-scan-bar hidden" id="step1ScanningBar">
+              <div class="spinner-sm"></div>
+              <span id="step1ScanningText">Lendo estrutura do cartão e identificando câmera...</span>
+            </div>
+
+            <!-- Other Windows Drives + Refresh + Manual Folder -->
+            <div class="other-sources-card">
+              <div class="other-sources-top">
+                <details class="other-drives-details" id="otherDrivesDetails">
+                  <summary class="clickable">▸ Outras Unidades do Mac (Discos / Volumes)</summary>
+                  <div id="fixedDriveList" class="fixed-drives-grid"></div>
+                </details>
+                <div class="other-sources-btns">
+                  <span class="card-count-badge" id="cardCountBadge">0 cartões</span>
+                  <button class="btn-sec" id="btnStep1Refresh">↻ Procurar cartões</button>
+                  <button class="btn-sec" id="btnPickSourceFolder">📁 Selecionar pasta manual...</button>
+                </div>
+              </div>
+            </div>
+
+            <!-- Pre-Queued Cards Bar (if user added cards before starting) -->
+            <div class="prequeue-box hidden" id="preQueueBox">
+              <div class="prequeue-hdr">
+                <strong id="preQueueTitle">Fila programada (0 cartões)</strong>
+                <div style="display:flex;gap:10px;align-items:center;">
+                  <button class="link-btn" id="btnClearPreQueue">Limpar fila</button>
+                  <button class="btn-start-prequeue" id="btnStartPreQueue">▶ Iniciar Fila Agora</button>
+                </div>
+              </div>
+              <div class="prequeue-list" id="preQueueList"></div>
             </div>
           </div>
         </div>
 
-        <div class="panel-footer">
-          <button class="btn-secondary btn-lg full-width" id="btnPickSourceFolder">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-            </svg>
-            Selecionar pasta manual...
-          </button>
-        </div>
-      </aside>
+        <!-- STEP 2: ARQUIVOS E DATAS (clean, no intro text, giant check + rounded square ext + big count) -->
+        <div class="module-inner hidden" id="step2View">
+          <div class="context-strip">
+            <div class="ctx-left">
+              <span class="ctx-pill mono" id="s2OriginPill">ORIGEM</span>
+              <strong id="s2OriginTitle">—</strong>
+              <span class="ctx-sep hidden" id="s2CamSep">•</span>
+              <span class="ctx-cam hidden" id="s2OriginCamera"></span>
+            </div>
+            <div class="ctx-right-actions">
+              <span class="mono ctx-right" id="s2OriginStats">0 arquivos • 0 B</span>
+              <button class="btn-sec-sm" id="btnSelectAllTypes">Marcar todos</button>
+              <button class="btn-sec-sm" id="btnClearAllTypes">Desmarcar todos</button>
+            </div>
+          </div>
 
-      <!-- CENTER PANEL: DATE FILTER + FILE TYPES + OPTIONAL QUEUE DRAWER -->
-      <section class="panel panel-center">
-        <!-- Date Filter Bar -->
-        <div class="date-filter-bar hidden" id="dateFilterBar">
-          <div class="date-filter-top">
-            <div class="date-chips-wrap">
-              <span class="filter-label">Datas no cartão:</span>
+          <!-- Date Filter Bar -->
+          <div class="date-filter-bar hidden" id="dateFilterBar">
+            <div class="df-row">
+              <span class="df-label">Datas:</span>
               <div class="date-chips" id="dateChipsContainer"></div>
             </div>
+            <div class="df-row">
+              <span class="df-label">Período:</span>
+              <label class="date-input-group">
+                <span>De</span>
+                <input type="date" id="filterDateFrom" class="date-input mono" />
+              </label>
+              <label class="date-input-group">
+                <span>Até</span>
+                <input type="date" id="filterDateTo" class="date-input mono" />
+              </label>
+              <button class="pill-btn hidden" id="btnClearDateFilter">Limpar filtro</button>
+            </div>
           </div>
-          <div class="date-range-row">
-            <span class="filter-label">Período:</span>
-            <label class="date-input-group">
-              <span>De</span>
-              <input type="date" id="filterDateFrom" class="date-input mono" />
-            </label>
-            <label class="date-input-group">
-              <span>Até</span>
-              <input type="date" id="filterDateTo" class="date-input mono" />
-            </label>
-            <button class="pill-btn clear-date-btn hidden" id="btnClearDateFilter">Limpar filtro de data</button>
+
+          <!-- File Types Scrollable Area -->
+          <div class="step2-scroll">
+            <div class="scanning-state hidden" id="scanningState">
+              <div class="spinner"></div>
+              <p id="scanningText">Lendo arquivos do cartão...</p>
+            </div>
+            <div class="empty-files-box hidden" id="emptyFilesBox">
+              <h3 id="emptyFilesTitle">Nenhum arquivo encontrado</h3>
+              <p id="emptyFilesSub">Verifique o filtro de data ou volte para escolher outro cartão.</p>
+            </div>
+            <div class="type-list" id="fileTypeList"></div>
           </div>
         </div>
 
-        <!-- Center Content Area -->
-        <div class="center-body" id="centerBody">
-          <!-- Empty State -->
-          <div class="empty-state" id="emptyState">
-            <div class="empty-card-art" aria-hidden="true">
-              <svg width="64" height="64" viewBox="0 0 48 48" fill="none">
-                <path d="M12 6h16l8 8v28a2 2 0 0 1-2 2H12a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2z" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"/>
-                <path d="M17 11v6M22 11v6M27 12v5" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>
-                <rect x="16" y="25" width="16" height="11" rx="2" stroke="currentColor" stroke-width="2" opacity="0.65"/>
-              </svg>
+        <!-- STEP 3: PASTA DE DESTINO E BACKUP (clean, no explanatory text, symmetrical giant buttons) -->
+        <div class="module-inner hidden" id="step3View">
+          <div class="context-strip">
+            <div class="ctx-left">
+              <span class="ctx-pill mono" id="s3OriginPill">—</span>
+              <span class="ctx-sep">→</span>
+              <span class="ctx-pill green mono" id="s3FilesPill">0 arquivos • 0 B</span>
             </div>
-            <h2>Aguardando Cartão ou Câmera USB</h2>
-            <p>Conecte seu cartão SD/CFexpress no leitor <strong>ou plugue a câmera direto via cabo USB</strong>. O aplicativo identificará automaticamente os tipos de arquivo e a quantidade de cada um.</p>
-            <div class="empty-actions">
-              <button class="btn-secondary btn-lg" id="btnEmptyPickFolder">Escolher pasta do Mac</button>
-              <button class="btn-secondary btn-lg" id="btnEmptyRefresh">Procurar cartões</button>
-            </div>
+            <div class="ctx-cam" id="s3MetaRight"></div>
           </div>
 
-          <!-- Scanning Spinner -->
-          <div class="scanning-state hidden" id="scanningState">
-            <div class="spinner"></div>
-            <p id="scanningText">Lendo estrutura do cartão e contando arquivos...</p>
-          </div>
+          <div class="two-col-grid step3-grid">
+            <!-- Primary Destination -->
+            <div class="card-block step3-card">
+              <div class="block-hdr step3-hdr">
+                <div style="display:flex;align-items:center;gap:10px;">
+                  <span class="block-title-xl">Pasta de Destino</span>
+                  <span class="mem-badge hidden" id="memoryBadge" title="Pasta mantida da última descarga">Memória ativa</span>
+                </div>
+                <button class="link-btn hidden" id="btnOpenDestExplorer">Abrir no Finder</button>
+              </div>
+              <div class="path-box-lg mono" id="destPathDisplay">Nenhuma pasta selecionada</div>
+              <button class="btn-choose-dest-xl" id="btnChooseDest">
+                <span class="folder-ico">📁</span>
+                <span>PASTA DE DESTINO</span>
+              </button>
+              <div class="space-verdict lg neutral" id="spaceVerdict">Escolha a pasta de destino</div>
+            </div>
 
-          <!-- File Types List -->
-          <div class="type-list hidden" id="fileTypeList"></div>
+            <!-- BACKUP -->
+            <div class="card-block step3-card">
+              <div class="block-hdr step3-hdr">
+                <span class="block-title-xl">BACKUP</span>
+                <div class="hdr-right">
+                  <button class="link-btn hidden" id="btnOpenBackupExplorer">Abrir no Finder</button>
+                  <label class="switch lg" for="chkBackupEnabled" title="Ativar ou desativar cópia de backup">
+                    <input type="checkbox" id="chkBackupEnabled" />
+                    <span class="slider"></span>
+                  </label>
+                </div>
+              </div>
+
+              <div class="backup-fields-xl hidden" id="backupFields">
+                <div class="path-box-lg mono" id="backupPathDisplay">Nenhuma pasta de backup selecionada</div>
+                <button class="btn-choose-backup-xl" id="btnChooseBackup">
+                  <span class="folder-ico">📁</span>
+                  <span>BACKUP</span>
+                </button>
+                <div class="space-verdict lg neutral" id="backupSpaceVerdict">Escolha a pasta de backup</div>
+              </div>
+
+              <div class="backup-off-hint lg" id="backupOffHint">
+                Ative a chave acima para fazer cópia simultânea de <strong>BACKUP</strong> em um 2º HD ou SSD.
+              </div>
+            </div>
+          </div>
         </div>
 
-        <!-- Multi-Card Import Queue Drawer (hidden until user adds a card or clicks Fila) -->
-        <div class="queue-drawer hidden" id="queueDrawer">
-          <div class="queue-drawer-header">
-            <div class="queue-drawer-title-wrap">
-              <strong>Fila de Importação Programada</strong>
-              <span class="queue-space-badge mono" id="queueSpaceBadge">0 cartões</span>
+        <!-- STEP 4: RENOMEAR E INICIAR DESCARGA (clean, no explanatory intro) -->
+        <div class="module-inner hidden" id="step4View">
+          <div class="context-strip">
+            <div class="ctx-left">
+              <span class="ctx-pill mono" id="s4OriginPill">—</span>
+              <span class="ctx-pill green mono" id="s4FilesPill">0 arquivos • 0 B</span>
+              <span class="ctx-pill amber mono" id="s4DestPill">→ Destino</span>
             </div>
-            <div class="queue-drawer-hdr-actions">
-              <button class="link-btn" id="btnClearQueue" title="Limpar todos os itens da fila">Limpar fila</button>
-              <button class="queue-close-btn" id="btnCloseQueueDrawer" title="Ocultar painel da fila">&times;</button>
-            </div>
+            <div class="ctx-cam" id="s4MetaRight">Pronto para iniciar</div>
           </div>
-          <div class="queue-list" id="queueList"></div>
-          <div class="queue-drawer-footer">
-            <span class="queue-footer-hint" id="queueFooterHint">Executa 1 cartão por vez com conferência 100% individual</span>
-            <button class="btn-start-queue" id="btnStartQueue" disabled>
-              ▶ Iniciar Fila
-            </button>
-          </div>
-        </div>
 
-        <!-- Bottom Summary Strip -->
-        <div class="center-footer" id="centerFooter">
-          <div class="selection-summary">
-            <span class="summary-dot" id="selectionDot"></span>
-            <span id="selectionSummaryText">Nenhum arquivo selecionado</span>
-          </div>
-          <div class="selection-bytes mono" id="selectionSummaryBytes">0 B</div>
-        </div>
-      </section>
+          <div class="two-col-grid step4-grid">
+            <!-- Rename Card -->
+            <div class="card-block step3-card">
+              <label class="toggle-row" for="chkRenameEnabled">
+                <span class="block-title-xl">Renomear arquivos?</span>
+                <div class="switch lg">
+                  <input type="checkbox" id="chkRenameEnabled" />
+                  <span class="slider"></span>
+                </div>
+              </label>
 
-      <!-- RIGHT PANEL: DESTINO, BACKUP, RENOMEAR & ACTIONS -->
-      <aside class="panel panel-right">
-        <div class="panel-header">
-          <span class="panel-title">DESTINO E OPÇÕES</span>
-          <span class="memory-badge hidden" id="memoryBadge" title="Pasta mantida da última descarga">Memória ativa</span>
-        </div>
+              <div class="rename-fields hidden" id="renameFields">
+                <div class="field-row-2">
+                  <div class="field-group">
+                    <label class="micro-lbl" for="renamePrefix">Nome do arquivo</label>
+                    <input type="text" id="renamePrefix" value="Descarga" placeholder="Ex: Casamento_Ana" autocomplete="off" />
+                  </div>
+                  <div class="field-group">
+                    <label class="micro-lbl" for="renameStartNumber">Número inicial</label>
+                    <input type="number" id="renameStartNumber" min="1" max="999999" value="1" class="mono" />
+                  </div>
+                </div>
+                <div class="seq-note hidden" id="seqMemoryHint"></div>
+              </div>
 
-        <div class="panel-scroll right-sections">
-          <!-- 1. Pasta de Destino + Espaço simplificado -->
-          <div class="card-block">
-            <div class="block-header">
-              <span class="block-title">Pasta de Destino</span>
-              <button class="link-btn hidden" id="btnOpenDestExplorer" title="Abrir no Finder">Abrir no Finder</button>
+              <div class="rename-prev mono" id="renamePreviewBox" style="margin-top:auto;">
+                Prévia: <span id="renamePreviewText">IMG_0001.ARW (nome original mantido)</span>
+              </div>
             </div>
 
-            <div class="dest-path-box" id="destPathDisplay" title="Pasta onde os arquivos serão salvos">
-              Nenhuma pasta selecionada
-            </div>
+            <!-- Final Summary + Pre-Queue button -->
+            <div class="card-block step3-card summary-card">
+              <div class="block-hdr">
+                <span class="block-title-xl">Resumo da Descarga</span>
+                <span class="ctx-pill green" id="s4ReadyBadge">Conferido</span>
+              </div>
 
-            <div class="dest-actions single">
-              <button class="btn-choose-dest full-width" id="btnChooseDest">
-                <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
-                  <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7z"/>
-                </svg>
-                ESCOLHER PASTA DE DESTINO
+              <div class="summary-list">
+                <div class="summary-item"><span>Origem</span><strong id="sumOrigin">—</strong></div>
+                <div class="summary-item"><span>Arquivos</span><strong class="mono" id="sumFiles">—</strong></div>
+                <div class="summary-item"><span>Destino</span><strong class="mono truncate" id="sumDest">—</strong></div>
+                <div class="summary-item"><span>Backup</span><strong class="mono truncate" id="sumBackup">Desativado</strong></div>
+                <div class="summary-item no-border"><span>Auto-ejetar</span><strong id="sumAutoEject">Desativado</strong></div>
+              </div>
+
+              <button class="btn-queue-add" id="btnAddAnotherBeforeStart" title="Colocar este cartão na fila e voltar à Etapa 1 para programar outro cartão">
+                ＋ Adicionar à Fila e escolher outro cartão
               </button>
             </div>
+          </div>
+        </div>
 
-            <div class="space-verdict neutral compact-verdict" id="spaceVerdict">
-              Escolha a pasta de destino
-            </div>
+        <!-- BIG RED VOLTAR / BIG GREEN AVANÇAR NAVIGATION FOOTER -->
+        <div class="wizard-footer" id="wizardFooter">
+          <div class="wf-slot-left">
+            <button class="btn-nav-voltar hidden" id="btnWizardBack">Voltar</button>
           </div>
 
-          <!-- 2. Backup Simultâneo (2º Destino) -->
-          <div class="card-block">
-            <label class="toggle-row" for="chkBackupEnabled">
-              <div>
-                <span class="block-title">Fazer cópia de backup</span>
-                <span class="block-hint">Copia ao mesmo tempo para um 2º local</span>
-              </div>
-              <div class="switch">
-                <input type="checkbox" id="chkBackupEnabled" />
-                <span class="slider"></span>
-              </div>
-            </label>
-
-            <div class="backup-fields hidden" id="backupFields">
-              <div class="backup-header-row">
-                <span class="block-title">Pasta de backup</span>
-                <div class="backup-header-actions">
-                  <button class="link-btn hidden" id="btnOpenBackupExplorer" title="Abrir pasta de backup no Finder">Abrir</button>
-                  <button class="btn-choose-backup" id="btnChooseBackup">Escolher pasta</button>
-                </div>
-              </div>
-              <div class="dest-path-box" id="backupPathDisplay">Nenhuma pasta de backup selecionada</div>
-              <div class="space-verdict neutral compact-verdict" id="backupSpaceVerdict">
-                Escolha a pasta de backup
-              </div>
-            </div>
+          <div class="wf-center" id="wizardFooterCenter">
+            <strong id="wfCenterTitle">Selecione um cartão para começar</strong>
+            <span class="mono" id="wfCenterSub">Conecte seu cartão SD, CFexpress ou câmera USB</span>
           </div>
 
-          <!-- 3. Renomear Arquivos (Simples: Nome_0001) -->
-          <div class="card-block">
-            <label class="toggle-row" for="chkRenameEnabled">
-              <div>
-                <span class="block-title">Renomear arquivos?</span>
-                <span class="block-hint">Nome + sequência de 4 dígitos (sem espaços)</span>
-              </div>
-              <div class="switch">
-                <input type="checkbox" id="chkRenameEnabled" />
-                <span class="slider"></span>
-              </div>
-            </label>
+          <div class="wf-slot-right">
+            <button class="btn-nav-avancar" id="btnWizardNext" disabled>Avançar</button>
+          </div>
+        </div>
+      </main>
+    </section>
 
-            <div class="rename-fields hidden" id="renameFields">
-              <div class="field-row-2">
-                <div class="field-group">
-                  <label class="micro-label" for="renamePrefix">Nome do arquivo</label>
-                  <input type="text" id="renamePrefix" value="Descarga" placeholder="Ex: Casamento_Ana" autocomplete="off" />
-                </div>
-                <div class="field-group">
-                  <label class="micro-label" for="renameStartNumber">Número inicial</label>
-                  <input type="number" id="renameStartNumber" min="1" max="999999" value="1" class="mono" />
-                </div>
+    <!-- ================================================================== -->
+    <!-- VIEW B: ACTIVE TRANSFER / TERACOPY-STYLE QUEUE WORKSPACE           -->
+    <!-- ================================================================== -->
+    <section class="transfer-workspace hidden" id="transferWorkspaceView">
+      <!-- MODE 1: SINGLE TRANSFER VIEW (1 item in queue) -->
+      <div class="tx-single-layout" id="txSingleLayout">
+        <div class="tx-head">
+          <div style="min-width:0;flex:1;">
+            <div class="tx-kicker" id="txSingleKicker">TRANSFERÊNCIA EM ANDAMENTO</div>
+            <div class="tx-title truncate" id="txSingleTitle">Preparando transferência...</div>
+            <div class="tx-sub mono truncate" id="txSingleSub">—</div>
+          </div>
+          <div class="tx-pct-big mono" id="txSinglePct">0%</div>
+        </div>
+
+        <div class="kpi-grid">
+          <div class="kpi-box">
+            <span class="kpi-lbl">Velocidade atual</span>
+            <strong class="kpi-val green mono" id="txSingleSpeed">0,0 MB/s</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">Tempo restante</span>
+            <strong class="kpi-val mono" id="txSingleEta">Calculando...</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">Arquivos copiados</span>
+            <strong class="kpi-val mono" id="txSingleItems">0 / 0</strong>
+          </div>
+          <div class="kpi-box">
+            <span class="kpi-lbl">Volume transferido</span>
+            <strong class="kpi-val mono" id="txSingleVolume">0 B / 0 B</strong>
+          </div>
+        </div>
+
+        <div class="graph-card">
+          <div class="graph-hdr">
+            <span>Velocidade de transferência ao vivo</span>
+            <span class="mono" style="color:#86efac" id="txSinglePeak">Pico: 0,0 MB/s</span>
+          </div>
+          <canvas id="txSingleSpeedCanvas" width="1160" height="175"></canvas>
+          <div class="prog-track">
+            <div class="prog-fill" id="txSingleBar" style="width: 0%"></div>
+          </div>
+        </div>
+
+        <div class="cur-file-box">
+          <div class="file-line">
+            <span class="file-tag">Arquivo:</span>
+            <span class="mono truncate" id="txSingleCurFile">—</span>
+          </div>
+          <div class="file-line">
+            <span class="file-tag">Gravando:</span>
+            <span class="mono truncate muted" id="txSingleCurDest">—</span>
+          </div>
+        </div>
+
+        <div class="tx-actions-bar">
+          <button class="btn-add-queue-hero" id="btnAddQueueFromSingle">
+            <span class="hero-plus">＋</span>
+            <span>
+              <strong>Adicionar nova descarga na fila</strong>
+              <small>Abre a Etapa 1 (Cartões) sem interromper esta cópia!</small>
+            </span>
+          </button>
+
+          <div class="right-ctrl-btns">
+            <button class="btn-ctrl mini" id="btnSingleMinimal">◰ Modo Minimalista</button>
+            <button class="btn-ctrl" id="btnSinglePause">⏸ Pausar</button>
+            <button class="btn-ctrl cancel" id="btnSingleCancel">✕ Cancelar</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- MODE 2: TERACOPY-STYLE QUEUE VIEW (2+ items in queue) -->
+      <div class="tx-queue-layout hidden" id="txQueueLayout">
+        <div class="overall-bar-card">
+          <div class="overall-top">
+            <div style="min-width:0;flex:1;">
+              <div class="overall-kicker">FILA DE DESCARGAS EM EXECUÇÃO (ESTILO TERACOPY)</div>
+              <div class="overall-heading truncate" id="txQueueOverallHeading">Descarga 1 de 2 em andamento...</div>
+            </div>
+            <div style="text-align:right;flex-shrink:0;">
+              <div class="mono overall-pct" id="txQueueOverallPct">0% geral</div>
+              <div class="mono overall-meta" id="txQueueOverallMeta">0 B de 0 B • Calculando...</div>
+            </div>
+          </div>
+          <div class="prog-track" style="height:10px;">
+            <div class="prog-fill blue" id="txQueueOverallBar" style="width:0%"></div>
+          </div>
+        </div>
+
+        <div class="teracopy-split">
+          <!-- Left: TeraCopy Queue List -->
+          <div class="queue-col">
+            <div class="q-col-hdr">
+              <span class="q-col-title">Fila de Descargas</span>
+              <span class="q-count-pill mono" id="txQueueCountPill">2 descargas</span>
+            </div>
+            <div class="tc-jobs-scroll" id="txQueueJobsList"></div>
+            <button class="btn-add-in-queue" id="btnAddQueueFromMulti">
+              ＋ <span id="btnAddQueueFromMultiText">Adicionar nova descarga na fila (Etapa 1)</span>
+            </button>
+          </div>
+
+          <!-- Right: Live Active Job Telemetry -->
+          <div class="active-col">
+            <div class="ac-hdr">
+              <div style="min-width:0;flex:1;">
+                <div class="ac-kicker" id="txActiveKicker">EXECUTANDO AGORA (#1)</div>
+                <div class="ac-title truncate" id="txActiveTitle">—</div>
               </div>
+              <div class="mono ac-pct" id="txActivePct">0%</div>
+            </div>
 
-              <div class="seq-hint hidden" id="seqMemoryHint"></div>
+            <div class="ac-kpi-4">
+              <div class="ac-kpi"><span>Velocidade</span><strong class="green mono" id="txActiveSpeed">0,0 MB/s</strong></div>
+              <div class="ac-kpi"><span>Restante</span><strong class="mono" id="txActiveEta">Calculando...</strong></div>
+              <div class="ac-kpi"><span>Arquivos</span><strong class="mono" id="txActiveItems">0 / 0</strong></div>
+              <div class="ac-kpi"><span>Volume</span><strong class="mono" id="txActiveVolume">0 B</strong></div>
+            </div>
 
-              <div class="rename-preview">
-                <span class="micro-label">Prévia:</span>
-                <div class="preview-line mono" id="renamePreviewText">IMG_0001.ARW → Descarga_0001.ARW</div>
+            <div class="ac-graph-wrap">
+              <div class="graph-hdr">
+                <span id="txActiveGraphLabel">Gráfico de velocidade</span>
+                <span class="mono" style="color:#86efac" id="txActivePeak">Pico: 0,0 MB/s</span>
+              </div>
+              <canvas id="txQueueSpeedCanvas" width="700" height="165"></canvas>
+            </div>
+
+            <div class="cur-file-box compact">
+              <div class="file-line">
+                <span class="file-tag">Arquivo:</span>
+                <span class="mono truncate" id="txActiveCurFile">—</span>
+              </div>
+              <div class="file-line">
+                <span class="file-tag">Destino:</span>
+                <span class="mono truncate muted" id="txActiveCurDest">—</span>
+              </div>
+            </div>
+
+            <div class="ac-controls">
+              <button class="btn-ctrl mini sm" id="btnMultiMinimal">◰ Modo Minimalista</button>
+              <div style="display:flex;gap:8px;">
+                <button class="btn-ctrl sm" id="btnMultiPause">⏸ Pausar</button>
+                <button class="btn-ctrl sm" id="btnMultiSkip">⏭ Pular atual</button>
+                <button class="btn-ctrl cancel sm" id="btnMultiCancel">✕ Cancelar Fila</button>
               </div>
             </div>
           </div>
         </div>
-
-        <!-- Primary Action Footer (Start Now + Add to Queue) -->
-        <div class="panel-footer right-footer">
-          <button class="btn-start" id="btnStartTransfer" disabled>
-            <span class="btn-start-label" id="btnStartLabel">Iniciar Descarga</span>
-            <span class="btn-start-sub mono" id="btnStartSub">Selecione origem e destino</span>
-          </button>
-          <button class="btn-add-queue" id="btnAddToQueue" disabled title="Programar este cartão na fila para descarregar vários cartões em sequência">
-            <span>＋ Adicionar este cartão à Fila</span>
-          </button>
-        </div>
-      </aside>
-    </main>
+      </div>
+    </section>
 
     <!-- Bottom Credits Bar: Eder Imports (WhatsApp only) -->
     <footer class="credits-bar">
@@ -464,289 +633,67 @@
     </footer>
   </div>
 
-  <!-- MODAL 1: WINDOWS-STYLE TRANSFER PROGRESS + LIVE SPEED GRAPH -->
-  <div class="modal-backdrop hidden" id="transferModal">
-    <div class="modal-card transfer-dialog">
-      <div class="transfer-top">
-        <div>
-          <div class="transfer-kicker" id="transferKicker">TRANSFERÊNCIA EM ANDAMENTO</div>
-          <h2 class="transfer-heading" id="transferHeading">Copiando arquivos...</h2>
-        </div>
-        <div class="transfer-percent mono" id="transferPercent">0%</div>
-      </div>
-
-      <div class="kpi-grid">
-        <div class="kpi-box">
-          <span class="kpi-label">Velocidade</span>
-          <strong class="kpi-value green mono" id="kpiSpeed">0,0 MB/s</strong>
-        </div>
-        <div class="kpi-box">
-          <span class="kpi-label">Tempo restante</span>
-          <strong class="kpi-value mono" id="kpiEta">Calculando...</strong>
-        </div>
-        <div class="kpi-box">
-          <span class="kpi-label">Itens copiados</span>
-          <strong class="kpi-value mono" id="kpiItems">0 / 0</strong>
-        </div>
-        <div class="kpi-box">
-          <span class="kpi-label">Volume</span>
-          <strong class="kpi-value mono" id="kpiVolume">0 B / 0 B</strong>
-        </div>
-      </div>
-
-      <div class="graph-container">
-        <div class="graph-header">
-          <span>Velocidade de transferência</span>
-          <span class="mono" id="graphPeakLabel">Pico: 0,0 MB/s</span>
-        </div>
-        <canvas id="speedChartCanvas" width="680" height="180"></canvas>
-      </div>
-
-      <div class="win-progress-track">
-        <div class="win-progress-fill" id="transferProgressBar" style="width: 0%"></div>
-      </div>
-
-      <div class="current-file-info">
-        <div class="file-line">
-          <span class="file-tag">Arquivo:</span>
-          <span class="mono truncate" id="transferCurrentFile">—</span>
-        </div>
-        <div class="file-line">
-          <span class="file-tag">Destino:</span>
-          <span class="mono truncate muted" id="transferCurrentDest">—</span>
-        </div>
-      </div>
-
-      <div class="transfer-actions space-between">
-        <button class="btn-minimal-shortcut" id="btnTransferMinimal" title="Encolher para o canto superior esquerdo">
-          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="2" y="3" width="20" height="18" rx="3" stroke-opacity="0.55"/>
-            <rect x="4" y="5" width="9" height="7" rx="1.6" fill="currentColor" stroke="currentColor"/>
-          </svg>
-          Modo Minimalista
-        </button>
-        <div class="transfer-actions-right">
-          <button class="btn-secondary btn-lg" id="btnPauseResume">Pausar</button>
-          <button class="btn-danger-ghost btn-lg" id="btnCancelTransfer">Cancelar</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 2: COMPLETION & INTEGRITY VERIFICATION (+ PROMINENT EJECT BUTTON) -->
+  <!-- MODAL: COMPLETION & VERIFICATION RECEIPT -->
   <div class="modal-backdrop hidden" id="resultModal">
     <div class="modal-card result-dialog">
-      <div class="result-banner" id="resultBanner">
-        <div class="result-icon" id="resultIcon">✓</div>
+      <div class="result-banner success" id="resBanner">
+        <div class="result-icon" id="resIcon">✓</div>
         <div>
-          <h2 id="resultTitle">Descarga finalizada!</h2>
-          <p id="resultSubtitle">Conferência entre origem e destino concluída.</p>
+          <h2 id="resTitle">Descarga concluída e verificada!</h2>
+          <p id="resSubtitle">Todos os arquivos foram conferidos com 100% de integridade.</p>
         </div>
       </div>
 
-      <!-- Eject status strip (green when ejected, amber when still mounted) -->
-      <div class="auto-eject-notice hidden" id="resultAutoEjectNotice"></div>
+      <div class="perf-summary mono" id="resPerfStats"></div>
 
-      <div class="compare-grid">
-        <div class="compare-card">
-          <span class="compare-label">Origem (Selecionados)</span>
-          <strong class="compare-num mono" id="resExpectedCount">0</strong>
-          <span class="compare-sub mono" id="resExpectedBytes">0 B</span>
-        </div>
-        <div class="compare-vs" id="resCompareSymbol">=</div>
-        <div class="compare-card">
-          <span class="compare-label" id="resDestLabel">Destino (Confirmados)</span>
-          <strong class="compare-num mono" id="resVerifiedCount">0</strong>
-          <span class="compare-sub mono" id="resVerifiedBytes">0 B</span>
-        </div>
-      </div>
+      <div class="qres-jobs-list" id="resJobsList"></div>
 
-      <div class="result-stats-row mono" id="resPerfStats">
-        Tempo: — • Média: — • Pico: —
-      </div>
-
-      <div class="missing-panel hidden" id="missingPanel">
+      <div class="missing-panel hidden" id="resMissingPanel">
         <div class="missing-header">
-          <strong id="missingHeaderTitle">Arquivos faltantes ou divergentes</strong>
-          <span class="missing-hint">Apenas estes arquivos serão recopiados</span>
+          <strong id="resMissingTitle">Arquivos faltantes</strong>
         </div>
-        <div class="missing-list" id="missingList"></div>
+        <div class="missing-list" id="resMissingList"></div>
       </div>
 
-      <div class="result-actions">
-        <button class="btn-warning hidden" id="btnRetryMissing">
-          Refazer cópia dos arquivos faltantes
+      <div class="result-actions-stack">
+        <button class="btn-eject-big hidden" id="btnResEjectAll">
+          ⏏ <span id="btnResEjectAllText">Ejetar Cartão com Segurança</span>
         </button>
-        <button class="btn-eject btn-eject-full hidden" id="btnResultEject">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-            <path d="M12 5l7 9H5l7-9zM5 19h14"/>
-          </svg>
-          <span id="btnResultEjectText">Ejetar Cartão com Segurança</span>
-        </button>
-        <div class="result-secondary-actions">
-          <button class="btn-secondary btn-lg" id="btnResultOpenFolder">Abrir Destino</button>
-          <button class="btn-secondary btn-lg hidden" id="btnResultOpenBackup">Abrir Backup</button>
-          <button class="btn-primary btn-lg" id="btnResultDone">Pronto para Próximo Cartão</button>
-        </div>
+        <button class="btn-retry hidden" id="btnResRetryMissing">Refazer cópia dos arquivos faltantes</button>
+        <button class="btn-primary-full" id="btnResDone">Nova Descarga (Voltar à Etapa 1)</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 3: QUEUE EXECUTION PROGRESS -->
-  <div class="modal-backdrop hidden" id="queueExecModal">
-    <div class="modal-card queue-exec-dialog">
-      <div class="queue-exec-summary">
-        <div class="qes-top">
-          <div>
-            <div class="transfer-kicker" id="qExecKicker">FILA DE IMPORTAÇÃO EM ANDAMENTO • 1 CARTÃO POR VEZ</div>
-            <h2 class="transfer-heading" id="qExecHeading">Preparando fila...</h2>
-          </div>
-          <div class="qes-right">
-            <div class="transfer-percent mono" id="qExecOverallPct">0%</div>
-            <div class="qes-eta mono" id="qExecOverallEta">Calculando...</div>
-          </div>
-        </div>
-        <div class="win-progress-track">
-          <div class="win-progress-fill queue-fill" id="qExecOverallBar" style="width: 0%"></div>
-        </div>
-      </div>
-
-      <div class="queue-exec-grid">
-        <div class="qexec-left">
-          <div class="section-label">Ordem da fila</div>
-          <div class="qexec-jobs-list" id="qExecJobsList"></div>
-          <button class="btn-add-more-running" id="btnAddMoreWhileRunning">
-            ＋ Inseriu outro cartão? Adicionar à fila
-          </button>
-        </div>
-
-        <div class="qexec-right">
-          <div class="qexec-card-hdr">
-            <div style="min-width:0;">
-              <div class="transfer-kicker" id="qCardKicker">CARTÃO ATUAL</div>
-              <div class="qexec-card-title truncate" id="qCardTitle">—</div>
-            </div>
-            <div class="qexec-card-pct mono" id="qCardPct">0%</div>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-box">
-              <span class="kpi-label">Velocidade</span>
-              <strong class="kpi-value green mono" id="qKpiSpeed">0,0 MB/s</strong>
-            </div>
-            <div class="kpi-box">
-              <span class="kpi-label">Neste cartão</span>
-              <strong class="kpi-value mono" id="qKpiEta">Calculando...</strong>
-            </div>
-            <div class="kpi-box">
-              <span class="kpi-label">Arquivos</span>
-              <strong class="kpi-value mono" id="qKpiItems">0 / 0</strong>
-            </div>
-            <div class="kpi-box">
-              <span class="kpi-label">Volume</span>
-              <strong class="kpi-value mono" id="qKpiVolume">0 B / 0 B</strong>
-            </div>
-          </div>
-
-          <div class="graph-container">
-            <div class="graph-header">
-              <span>Velocidade de transferência (cartão atual)</span>
-              <span class="mono" id="qGraphPeakLabel">Pico: 0,0 MB/s</span>
-            </div>
-            <canvas id="queueSpeedChartCanvas" width="600" height="145"></canvas>
-          </div>
-
-          <div class="current-file-info">
-            <div class="file-line">
-              <span class="file-tag">Arquivo:</span>
-              <span class="mono truncate" id="qCurrentFile">—</span>
-            </div>
-            <div class="file-line">
-              <span class="file-tag">Destino:</span>
-              <span class="mono truncate muted" id="qCurrentDest">—</span>
-            </div>
-          </div>
-
-          <div class="transfer-actions space-between">
-            <button class="btn-minimal-shortcut" id="btnQueueMinimal" title="Encolher para o canto superior esquerdo">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-                <rect x="2" y="3" width="20" height="18" rx="3" stroke-opacity="0.55"/>
-                <rect x="4" y="5" width="9" height="7" rx="1.6" fill="currentColor" stroke="currentColor"/>
-              </svg>
-              Modo Minimalista
-            </button>
-            <div class="transfer-actions-right">
-              <button class="btn-secondary btn-md" id="btnQueueSkip">Pular cartão</button>
-              <button class="btn-secondary btn-md" id="btnQueuePauseResume">Pausar</button>
-              <button class="btn-danger-ghost btn-md" id="btnQueueCancel">Cancelar Fila</button>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 4: QUEUE COMPLETE SUMMARY -->
-  <div class="modal-backdrop hidden" id="queueResultModal">
-    <div class="modal-card queue-result-dialog">
-      <div class="result-banner success" id="qResBanner">
-        <div class="result-icon" id="qResIcon">✓</div>
-        <div>
-          <h2 id="qResTitle">Fila concluída e verificada!</h2>
-          <p id="qResSubtitle">Todos os cartões foram conferidos 100%.</p>
-        </div>
-      </div>
-
-      <div class="result-stats-row mono" id="qResPerfStats">Tempo total: —</div>
-
-      <div class="qres-jobs-list" id="qResJobsList"></div>
-
-      <div class="result-actions">
-        <button class="btn-warning hidden" id="btnQueueRetryMissing">
-          Refazer cópia dos arquivos faltantes da fila
-        </button>
-        <button class="btn-eject btn-eject-full hidden" id="btnQueueEjectAll">
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4">
-            <path d="M12 5l7 9H5l7-9zM5 19h14"/>
-          </svg>
-          <span id="btnQueueEjectAllText">Ejetar Todos os Cartões Restantes</span>
-        </button>
-        <div class="result-secondary-actions">
-          <button class="btn-primary btn-lg" id="btnQueueResultDone">Concluir e Fechar</button>
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- MODAL 5: HISTORY -->
+  <!-- MODAL: HISTORY -->
   <div class="modal-backdrop hidden" id="historyModal">
     <div class="modal-card history-dialog">
-      <div class="modal-head-row">
-        <h2>Histórico de Descargas</h2>
-        <button class="btn-secondary btn-md" id="btnCloseHistory">Fechar</button>
+      <div class="modal-header-row">
+        <h2>Histórico de Descargas Recentes</h2>
+        <button class="icon-close" id="btnCloseHistory">&times;</button>
       </div>
       <div class="history-list" id="historyList"></div>
     </div>
   </div>
 
-  <!-- MODAL 6: ABOUT / CREDITS (EDER IMPORTS — WHATSAPP ONLY) -->
+  <!-- MODAL: ABOUT (Eder Imports + WhatsApp only) -->
   <div class="modal-backdrop hidden" id="aboutModal">
     <div class="modal-card about-dialog">
-      <div class="modal-head-row">
-        <div class="brand">
-          <div class="brand-icon"><span class="brand-monogram">EI</span></div>
-          <div>
-            <h2 style="font-size:19px;">Eder Imports — Descarga</h2>
-            <span class="muted" id="aboutVersionLabel" style="font-size:13px;">Versão 1.6.0 • Ferramenta para Fotógrafos e Videomakers</span>
-          </div>
-        </div>
-        <button class="btn-secondary btn-md" id="btnCloseAbout">Fechar</button>
+      <div class="modal-header-row">
+        <h2>Sobre o Aplicativo</h2>
+        <button class="icon-close" id="btnCloseAbout">&times;</button>
       </div>
-
-      <p class="about-desc">
-        Desenvolvido especialmente para agilizar e trazer segurança nas descargas de cartões de memória no dia a dia de eventos, casamentos e produções.
-      </p>
-
+      <div class="about-hero">
+        <div class="brand-icon lg"><span class="brand-monogram">EI</span></div>
+        <div>
+          <h3>Eder Imports — Descarga</h3>
+          <p id="aboutVersionLabel">Versão 1.8.0 • Ferramenta para Fotógrafos e Videomakers</p>
+        </div>
+      </div>
+      <div class="about-desc">
+        <p>Desenvolvido especialmente para agilizar e trazer segurança nas descargas de cartões de memória no dia a dia de eventos, casamentos e produções.</p>
+        <p style="margin-top:8px;">Interface em 4 etapas, fila dinâmica estilo TeraCopy, backup simultâneo e conferência 100% — clientes da <strong>Eder Imports</strong>.</p>
+      </div>
       <div class="about-update-box">
         <div class="about-update-info">
           <strong>Atualizações do aplicativo</strong>
@@ -754,30 +701,25 @@
         </div>
         <button class="btn-primary-sm" id="btnCheckUpdatesNow">Verificar atualizações</button>
       </div>
-
-      <div class="about-contact-cards single-contact">
-        <button class="contact-card whatsapp" id="btnAboutWhatsApp">
-          <span class="contact-kicker">WHATSAPP • SUPORTE E EQUIPAMENTOS</span>
-          <strong class="mono">(65) 98143-9896</strong>
-          <span class="contact-cta">Clique para chamar a Eder Imports no WhatsApp →</span>
-        </button>
+      <div class="about-actions">
+        <button class="btn-wa-big" id="btnAboutWhatsApp">Falar no WhatsApp: (65) 98143-9896</button>
       </div>
     </div>
   </div>
 
-  <!-- MODAL 7: AUTO-UPDATE DOWNLOAD & INSTALL -->
+  <!-- MODAL: AUTO-UPDATE DOWNLOAD & INSTALL -->
   <div class="modal-backdrop hidden" id="updateModal">
     <div class="modal-card update-dialog">
-      <div class="modal-head-row">
+      <div class="modal-header-row">
         <div>
-          <div class="transfer-kicker" style="margin-bottom:4px;">ATUALIZAÇÃO DISPONÍVEL</div>
+          <div class="tx-kicker" style="margin-bottom:4px;">ATUALIZAÇÃO DISPONÍVEL</div>
           <h2 id="updateModalTitle">Nova versão disponível!</h2>
         </div>
-        <span class="version-pill mono" id="updateVersionDiff">v1.6.0 → v1.7.0</span>
+        <span class="version-pill mono" id="updateVersionDiff">v1.8.0 → v1.9.0</span>
       </div>
 
       <div class="update-notes-box">
-        <div class="micro-label" style="margin-bottom:6px;">O QUE HÁ DE NOVO</div>
+        <div class="micro-lbl" style="margin-bottom:6px;">O QUE HÁ DE NOVO</div>
         <ul class="update-notes-list" id="updateNotesList"></ul>
       </div>
 
@@ -786,8 +728,8 @@
           <span id="updateProgressLabel">Baixando instalador...</span>
           <strong class="mono" id="updateProgressPct">0%</strong>
         </div>
-        <div class="win-progress-track">
-          <div class="win-progress-fill" id="updateProgressBar" style="width: 0%"></div>
+        <div class="prog-track">
+          <div class="prog-fill" id="updateProgressBar" style="width: 0%"></div>
         </div>
         <div class="mono muted" style="font-size:12px;margin-top:6px;" id="updateProgressBytes">0 MB / 0 MB</div>
       </div>
@@ -795,10 +737,10 @@
       <div class="update-status-msg hidden" id="updateStatusMsg"></div>
 
       <div class="update-actions">
-        <button class="btn-primary btn-lg" id="btnDownloadAndInstallUpdate">⬇ Atualizar agora</button>
+        <button class="btn-primary-full" id="btnDownloadAndInstallUpdate">⬇ Atualizar agora</button>
         <div class="update-secondary-row">
-          <button class="btn-secondary btn-md" id="btnOpenUpdatePage">Abrir página de download</button>
-          <button class="btn-secondary btn-md" id="btnCloseUpdateModal">Depois</button>
+          <button class="btn-sec" id="btnOpenUpdatePage">Abrir página de download</button>
+          <button class="btn-sec" id="btnCloseUpdateModal">Depois</button>
         </div>
       </div>
     </div>
