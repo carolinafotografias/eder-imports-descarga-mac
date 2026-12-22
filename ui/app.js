@@ -316,8 +316,10 @@ function setViewMode(mode) {
 
   if (isTransfer) {
     renderTransferWorkspace();
+    ensureStoreOffersLoadedAndRotate();
     requestAnimationFrame(() => redrawActiveTransferChart());
   } else {
+    stopOffersRotation();
     updateWizardNavigation();
   }
 }
@@ -1288,6 +1290,9 @@ function renderTransferWorkspace() {
     renderTeraCopyQueueList(jobs);
     const nextIdx = jobs.length + 1;
     $("btnAddQueueFromMultiText").textContent = `Adicionar ${nextIdx}ª descarga na fila (Etapa 1)`;
+    renderQueueOfferSlide();
+  } else {
+    renderSingleOffersPage();
   }
 
   if (AppState.lastProgressData) {
@@ -1417,6 +1422,9 @@ window.onQueueProgress = function (data) {
     AppState.lastActiveJobId = data.job_id;
     AppState.speedSamples = [];
     AppState.peakSpeedMBs = 0;
+    if (AppState.viewMode === "transfer" && !AppState.isMinimalMode) {
+      ensureStoreOffersLoadedAndRotate();
+    }
   }
 
   const speedMBs = (data.speed_bps || 0) / (1024 * 1024);
@@ -1534,6 +1542,7 @@ window.onQueueComplete = async function (summary) {
   AppState.queue.paused = false;
   AppState.lastQueueSummary = summary;
   AppState.lastProgressData = null;
+  stopOffersRotation();
 
   $("liveQueueStrip").classList.add("hidden");
   $("monitorPill").classList.remove("running");
@@ -1898,6 +1907,7 @@ async function enterMinimalMode() {
   AppState.isTogglingMinimal = true;
   try {
     AppState.isMinimalMode = true;
+    stopOffersRotation();
     document.body.classList.add("minimal-mode");
     $("miniModeShell").classList.remove("hidden");
     renderMiniModeUI();
@@ -1920,6 +1930,7 @@ async function exitMinimalMode() {
     const redraw = () => {
       if (AppState.viewMode === "transfer") {
         renderTransferWorkspace();
+        ensureStoreOffersLoadedAndRotate();
         redrawActiveTransferChart();
       }
     };
@@ -1932,6 +1943,272 @@ async function exitMinimalMode() {
   } finally {
     AppState.isTogglingMinimal = false;
   }
+}
+
+/* ---------------- Live Store Offers Showcase (www.ederimports.com) ---------------- */
+
+const StoreOffersState = {
+  offers: [],
+  siteUrl: "https://www.ederimports.com",
+  lastCameraHint: null,
+  singlePage: 0,
+  queueIndex: 0,
+  timerId: null,
+  elapsedMs: 0,
+  hovered: false,
+  ROTATE_MS: 9000,
+  TICK_MS: 150,
+};
+
+function getActiveCameraHintForOffers() {
+  const jobs = (AppState.queue && AppState.queue.jobs) || [];
+  const running = jobs.find((j) => j.status === "running") || jobs[0];
+  if (running) {
+    return [running.camera_model || "", running.source_label || ""].filter(Boolean).join(" ");
+  }
+  if (AppState.scan && AppState.scan.camera_model) {
+    return AppState.scan.camera_model;
+  }
+  return AppState.activeSourceLabel || "";
+}
+
+async function ensureStoreOffersLoadedAndRotate() {
+  if (!api() || !api().get_store_offers) return;
+  const hint = getActiveCameraHintForOffers();
+  if (StoreOffersState.offers.length === 0 || StoreOffersState.lastCameraHint !== hint) {
+    try {
+      const res = await api().get_store_offers(hint, 18);
+      if (res && res.ok && Array.isArray(res.offers) && res.offers.length > 0) {
+        StoreOffersState.offers = res.offers;
+        StoreOffersState.siteUrl = res.site_url || "https://www.ederimports.com";
+        StoreOffersState.lastCameraHint = hint;
+        StoreOffersState.singlePage = 0;
+        StoreOffersState.queueIndex = 0;
+      }
+    } catch (_) {}
+  }
+
+  const hasOffers = StoreOffersState.offers.length > 0;
+  if ($("txSingleOffersPanel")) $("txSingleOffersPanel").classList.toggle("hidden", !hasOffers);
+  if ($("txQueueOffersPanel")) $("txQueueOffersPanel").classList.toggle("hidden", !hasOffers);
+
+  if (hasOffers) {
+    renderSingleOffersPage();
+    renderQueueOfferSlide();
+    startOffersRotation();
+  }
+}
+
+function startOffersRotation() {
+  stopOffersRotation();
+  if (AppState.viewMode !== "transfer" || AppState.isMinimalMode || StoreOffersState.offers.length <= 1) {
+    return;
+  }
+  StoreOffersState.elapsedMs = 0;
+  updateOffersProgressBars(0);
+  StoreOffersState.timerId = setInterval(() => {
+    if (AppState.viewMode !== "transfer" || AppState.isMinimalMode) {
+      stopOffersRotation();
+      return;
+    }
+    if (StoreOffersState.hovered) return;
+    StoreOffersState.elapsedMs += StoreOffersState.TICK_MS;
+    const pct = Math.min(100, (StoreOffersState.elapsedMs / StoreOffersState.ROTATE_MS) * 100);
+    updateOffersProgressBars(pct);
+    if (StoreOffersState.elapsedMs >= StoreOffersState.ROTATE_MS) {
+      StoreOffersState.elapsedMs = 0;
+      advanceOffers(1);
+    }
+  }, StoreOffersState.TICK_MS);
+}
+
+function stopOffersRotation() {
+  if (StoreOffersState.timerId) {
+    clearInterval(StoreOffersState.timerId);
+    StoreOffersState.timerId = null;
+  }
+}
+
+function updateOffersProgressBars(pct) {
+  const b1 = $("txSingleOffersBar");
+  const b2 = $("txQueueOffersBar");
+  if (b1) b1.style.width = `${pct}%`;
+  if (b2) b2.style.width = `${pct}%`;
+}
+
+function advanceOffers(delta) {
+  const total = StoreOffersState.offers.length;
+  if (total === 0) return;
+  const jobs = (AppState.queue && AppState.queue.jobs) || [];
+  const isMulti = jobs.length >= 2;
+  if (isMulti) {
+    StoreOffersState.queueIndex = (StoreOffersState.queueIndex + delta + total) % total;
+    renderQueueOfferSlide();
+  } else {
+    const pages = Math.max(1, Math.ceil(total / 3));
+    StoreOffersState.singlePage = (StoreOffersState.singlePage + delta + pages) % pages;
+    renderSingleOffersPage();
+  }
+  StoreOffersState.elapsedMs = 0;
+  updateOffersProgressBars(0);
+}
+
+function openOfferUrl(url) {
+  if (!url || !api()) return;
+  api().open_external_url(url);
+}
+
+function renderSingleOffersPage() {
+  const grid = $("txSingleOffersGrid");
+  const dotsWrap = $("txSingleOffersDots");
+  if (!grid) return;
+
+  const offers = StoreOffersState.offers;
+  if (!offers.length) {
+    grid.innerHTML = "";
+    return;
+  }
+
+  const perPage = 3;
+  const totalPages = Math.max(1, Math.ceil(offers.length / perPage));
+  StoreOffersState.singlePage = Math.max(0, Math.min(totalPages - 1, StoreOffersState.singlePage));
+
+  if (dotsWrap) {
+    dotsWrap.innerHTML = "";
+    const maxDots = Math.min(totalPages, 6);
+    for (let i = 0; i < maxDots; i++) {
+      const dot = document.createElement("span");
+      dot.className = `offers-dot${i === StoreOffersState.singlePage % maxDots ? " active" : ""}`;
+      dot.addEventListener("click", () => {
+        StoreOffersState.singlePage = i;
+        StoreOffersState.elapsedMs = 0;
+        renderSingleOffersPage();
+      });
+      dotsWrap.appendChild(dot);
+    }
+  }
+
+  const startIdx = StoreOffersState.singlePage * perPage;
+  const slice = [];
+  for (let i = 0; i < Math.min(perPage, offers.length); i++) {
+    slice.push(offers[(startIdx + i) % offers.length]);
+  }
+
+  grid.innerHTML = "";
+  slice.forEach((p) => {
+    const card = document.createElement("div");
+    card.className = `offer-card${p.is_smart ? " smart" : ""}`;
+    const badgeHtml = p.smart_badge
+      ? `<span class="offer-smart-tag${p.is_smart ? "" : " subtle"}">${escapeHtml(p.smart_badge)}</span>`
+      : "";
+    card.innerHTML = `
+      <div class="offer-img-box" title="Abrir ${escapeHtml(p.nome)} em www.ederimports.com">
+        <img src="${escapeHtml(p.imagem_url)}" alt="${escapeHtml(p.nome)}" loading="eager" />
+      </div>
+      <div class="offer-info">
+        <div>
+          <div class="offer-tags">
+            ${badgeHtml}
+            <span class="offer-cat-tag">${escapeHtml(p.categoria)}</span>
+          </div>
+          <div class="offer-name" title="${escapeHtml(p.nome)}">${escapeHtml(p.nome)}</div>
+        </div>
+        <div>
+          <div class="offer-price-row">
+            <div class="offer-price mono">${escapeHtml(p.preco_fmt)}</div>
+            <div class="offer-installment">Pix, débito ou até 18x no cartão</div>
+          </div>
+          <div class="offer-actions">
+            <button class="offer-btn-site">Ver no site ↗</button>
+            <button class="offer-btn-wa">WhatsApp</button>
+          </div>
+        </div>
+      </div>
+    `;
+
+    const img = card.querySelector("img");
+    img.addEventListener("error", () => {
+      const box = card.querySelector(".offer-img-box");
+      if (box) box.innerHTML = `<div class="offer-img-fallback">${escapeHtml(p.marca || "Eder Imports")}</div>`;
+    });
+
+    card.querySelector(".offer-img-box").addEventListener("click", () => openOfferUrl(p.produto_url));
+    card.querySelector(".offer-name").addEventListener("click", () => openOfferUrl(p.produto_url));
+    card.querySelector(".offer-btn-site").addEventListener("click", () => openOfferUrl(p.produto_url));
+    card.querySelector(".offer-btn-wa").addEventListener("click", () => openOfferUrl(p.whatsapp_url));
+    grid.appendChild(card);
+  });
+}
+
+function renderQueueOfferSlide() {
+  const body = $("txQueueOfferBody");
+  const counter = $("txQueueOffersCounter");
+  if (!body) return;
+
+  const offers = StoreOffersState.offers;
+  if (!offers.length) {
+    body.innerHTML = "";
+    return;
+  }
+
+  const idx = ((StoreOffersState.queueIndex % offers.length) + offers.length) % offers.length;
+  StoreOffersState.queueIndex = idx;
+  const p = offers[idx];
+
+  if (counter) counter.textContent = `${idx + 1}/${offers.length}`;
+
+  const badgeText = p.smart_badge
+    ? `${p.smart_badge} • ${p.categoria}`
+    : `OFERTA EM DESTAQUE • ${p.categoria}`;
+
+  body.innerHTML = `
+    <div class="os-img" title="Abrir ${escapeHtml(p.nome)} em www.ederimports.com">
+      <img src="${escapeHtml(p.imagem_url)}" alt="${escapeHtml(p.nome)}" loading="eager" />
+    </div>
+    <div class="os-info">
+      <span class="os-badge">${escapeHtml(badgeText)}</span>
+      <div class="os-name" title="${escapeHtml(p.nome)}">${escapeHtml(p.nome)}</div>
+      <div class="os-sub">Pix, débito ou até 18x no cartão • Pronta entrega e envio</div>
+    </div>
+    <div class="os-cta-col">
+      <div class="os-price mono">${escapeHtml(p.preco_fmt)}</div>
+      <div class="os-btns">
+        <button class="offer-btn-site">Ver no site ↗</button>
+        <button class="offer-btn-wa">WhatsApp</button>
+      </div>
+    </div>
+  `;
+
+  const img = body.querySelector("img");
+  img.addEventListener("error", () => {
+    const box = body.querySelector(".os-img");
+    if (box) box.innerHTML = `<div class="offer-img-fallback">${escapeHtml(p.marca || "Eder Imports")}</div>`;
+  });
+
+  body.querySelector(".os-img").addEventListener("click", () => openOfferUrl(p.produto_url));
+  body.querySelector(".os-name").addEventListener("click", () => openOfferUrl(p.produto_url));
+  body.querySelector(".offer-btn-site").addEventListener("click", () => openOfferUrl(p.produto_url));
+  body.querySelector(".offer-btn-wa").addEventListener("click", () => openOfferUrl(p.whatsapp_url));
+}
+
+function bindStoreOffersEvents() {
+  if ($("btnSingleOffersPrev")) $("btnSingleOffersPrev").addEventListener("click", () => advanceOffers(-1));
+  if ($("btnSingleOffersNext")) $("btnSingleOffersNext").addEventListener("click", () => advanceOffers(1));
+  if ($("btnSingleOffersSite")) $("btnSingleOffersSite").addEventListener("click", () => openOfferUrl(StoreOffersState.siteUrl));
+
+  if ($("btnQueueOffersPrev")) $("btnQueueOffersPrev").addEventListener("click", () => advanceOffers(-1));
+  if ($("btnQueueOffersNext")) $("btnQueueOffersNext").addEventListener("click", () => advanceOffers(1));
+  if ($("btnQueueOffersSite")) $("btnQueueOffersSite").addEventListener("click", () => openOfferUrl(StoreOffersState.siteUrl));
+
+  [$("txSingleOffersPanel"), $("txQueueOffersPanel")].forEach((panel) => {
+    if (!panel) return;
+    panel.addEventListener("mouseenter", () => {
+      StoreOffersState.hovered = true;
+    });
+    panel.addEventListener("mouseleave", () => {
+      StoreOffersState.hovered = false;
+    });
+  });
 }
 
 /* ---------------- Built-in Auto-Updater ---------------- */
@@ -2426,8 +2703,11 @@ function bindEvents() {
   $("btnOpenAbout").addEventListener("click", () => $("aboutModal").classList.remove("hidden"));
   $("btnCloseAbout").addEventListener("click", () => $("aboutModal").classList.add("hidden"));
   const openWhatsApp = () => api().open_external_url("https://wa.me/5565981439896");
+  const openStoreSite = () => api().open_external_url("https://www.ederimports.com");
   $("btnFooterWhatsApp").addEventListener("click", openWhatsApp);
   $("btnAboutWhatsApp").addEventListener("click", openWhatsApp);
+  if ($("btnFooterSite")) $("btnFooterSite").addEventListener("click", openStoreSite);
+  bindStoreOffersEvents();
 
   $("btnUpdateAvailable").addEventListener("click", () => {
     if (AppState.updateInfo) openUpdateModal(AppState.updateInfo);

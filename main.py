@@ -26,6 +26,7 @@ from core.queue_manager import ImportQueueManager
 from core.scanner import ScanResult, scan_source, summarize_files_by_filter
 from core.single_instance import SingleInstanceGuard
 from core.state import StateManager, get_config_dir
+from core.store_offers import StoreOffersManager
 from core.updater import UpdateDownloader, check_for_updates
 from core.voice import VoiceManager
 
@@ -143,6 +144,8 @@ class EderImportsMacAPI:
             on_queue_complete=self._handle_queue_complete,
         )
         self.drive_monitor = DriveMonitor(on_change=self._handle_drives_changed, interval=1.5)
+        self.store_offers = StoreOffersManager(cache_file=get_config_dir() / "store_offers_cache.json")
+        self.store_offers.refresh_async()
         self.latest_update_info: dict[str, Any] | None = None
         self.updater = UpdateDownloader(
             on_progress=self._handle_update_progress,
@@ -664,6 +667,12 @@ class EderImportsMacAPI:
     def cancel_update_download(self) -> dict[str, Any]:
         self.updater.cancel()
         return {"ok": True}
+
+    # ---------- Store Offers (www.ederimports.com) ----------
+
+    def get_store_offers(self, camera_hint: str = "", limit: int = 18) -> dict[str, Any]:
+        """Return live/cached Eder Imports store offers for the transfer showcase."""
+        return self.store_offers.get_offers(camera_hint=str(camera_hint or ""), limit=int(limit or 18))
 
 
 def main() -> None:

@@ -30,7 +30,7 @@ from core.state import StateManager
 
 class MacCoreTests(unittest.TestCase):
     def test_version_and_main_import(self) -> None:
-        self.assertEqual(APP_VERSION, "1.8.0")
+        self.assertEqual(APP_VERSION, "1.9.0")
         import main  # noqa: F401
 
     def test_parse_diskutil_external_sd_and_internal_apfs(self) -> None:
@@ -219,6 +219,21 @@ class MacCoreTests(unittest.TestCase):
                 sorted(p.name for p in dest.iterdir()),
                 ["Evento_0001.ARW", "Evento_0001.JPG", "Evento_0002.ARW", "Evento_0003.ARW"],
             )
+
+    def test_store_offers_catalog_and_smart_ranking(self) -> None:
+        from core.store_offers import StoreOffersManager, format_brl, parse_produtos_js
+
+        self.assertEqual(format_brl(9150), "R$ 9.150,00")
+        sample = 'window.PRODUTOS = [{"id":"dji-mini","nome":"DJI Mini 5 Pro","marca":"DJI","categoria":"Drones","preco":9150,"imagem":"img/produtos/d.jpg","destaque":true},{"id":"x","nome":"Oculto","marca":"X","categoria":"Drones","preco":100,"imagem":"img/x.jpg","oculto":true}];'
+        parsed = parse_produtos_js(sample)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["preco_fmt"], "R$ 9.150,00")
+        with tempfile.TemporaryDirectory() as tmp:
+            mgr = StoreOffersManager(cache_file=Path(tmp) / "offers.json")
+            res = mgr.get_offers(camera_hint="Canon EOS R6 Mark II", limit=6)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["camera_brand"], "CANON")
+            self.assertGreaterEqual(len(res["offers"]), 3)
 
 
 if __name__ == "__main__":

@@ -504,22 +504,38 @@
             <span>Velocidade de transferência ao vivo</span>
             <span class="mono" style="color:#86efac" id="txSinglePeak">Pico: 0,0 MB/s</span>
           </div>
-          <canvas id="txSingleSpeedCanvas" width="1160" height="175"></canvas>
+          <canvas id="txSingleSpeedCanvas" width="1160" height="86"></canvas>
           <div class="prog-track">
             <div class="prog-fill" id="txSingleBar" style="width: 0%"></div>
           </div>
+          <div class="cur-file-inline mono">
+            <span class="truncate"><span class="file-tag-inline">Arquivo:</span> <strong id="txSingleCurFile">—</strong></span>
+            <span class="truncate muted"><span class="file-tag-inline">Gravando:</span> <span id="txSingleCurDest">—</span></span>
+          </div>
         </div>
 
-        <div class="cur-file-box">
-          <div class="file-line">
-            <span class="file-tag">Arquivo:</span>
-            <span class="mono truncate" id="txSingleCurFile">—</span>
+        <!-- Eder Imports Live Store Offers Showcase -->
+        <section class="offers-panel" id="txSingleOffersPanel">
+          <div class="offers-hdr">
+            <div class="offers-hdr-left">
+              <img class="ei-store-logo" src="eder_imports_logo.png" alt="Eder Imports" />
+              <div class="offers-msg-wrap">
+                <span class="safe-pill">✓ Cópia segura</span>
+                <div class="offers-headline">
+                  Enquanto seu cartão é descarregado com segurança, que tal conferir as <span>ofertas da Eder Imports</span>?
+                </div>
+              </div>
+            </div>
+            <div class="offers-hdr-right">
+              <div class="offers-dots" id="txSingleOffersDots"></div>
+              <button class="offers-nav-btn" id="btnSingleOffersPrev" title="Ofertas anteriores">‹</button>
+              <button class="offers-nav-btn" id="btnSingleOffersNext" title="Próximas ofertas">›</button>
+              <button class="btn-store-link" id="btnSingleOffersSite" title="Abrir loja oficial da Eder Imports">www.ederimports.com ↗</button>
+            </div>
           </div>
-          <div class="file-line">
-            <span class="file-tag">Gravando:</span>
-            <span class="mono truncate muted" id="txSingleCurDest">—</span>
-          </div>
-        </div>
+          <div class="offers-cards-grid" id="txSingleOffersGrid"></div>
+          <div class="offers-rotate-track"><div class="offers-rotate-fill" id="txSingleOffersBar"></div></div>
+        </section>
 
         <div class="tx-actions-bar">
           <button class="btn-add-queue-hero" id="btnAddQueueFromSingle">
@@ -591,19 +607,30 @@
                 <span id="txActiveGraphLabel">Gráfico de velocidade</span>
                 <span class="mono" style="color:#86efac" id="txActivePeak">Pico: 0,0 MB/s</span>
               </div>
-              <canvas id="txQueueSpeedCanvas" width="700" height="165"></canvas>
+              <canvas id="txQueueSpeedCanvas" width="700" height="92"></canvas>
+              <div class="cur-file-inline compact mono">
+                <span class="truncate"><span class="file-tag-inline">Arquivo:</span> <strong id="txActiveCurFile">—</strong></span>
+                <span class="truncate muted" id="txActiveCurDest">—</span>
+              </div>
             </div>
 
-            <div class="cur-file-box compact">
-              <div class="file-line">
-                <span class="file-tag">Arquivo:</span>
-                <span class="mono truncate" id="txActiveCurFile">—</span>
+            <!-- Compact Rotating Store Offer Strip (TeraCopy Queue Mode) -->
+            <section class="offers-strip" id="txQueueOffersPanel">
+              <div class="os-top">
+                <div class="os-top-left">
+                  <img class="os-logo" src="eder_imports_logo.png" alt="Eder Imports" />
+                  <div class="os-headline">Enquanto seu cartão é descarregado com segurança, confira as <span>ofertas da Eder Imports</span></div>
+                </div>
+                <div class="os-top-right">
+                  <button class="offers-nav-btn sm" id="btnQueueOffersPrev" title="Oferta anterior">‹</button>
+                  <span class="os-counter mono" id="txQueueOffersCounter">1/1</span>
+                  <button class="offers-nav-btn sm" id="btnQueueOffersNext" title="Próxima oferta">›</button>
+                  <button class="os-site-btn" id="btnQueueOffersSite" title="Abrir www.ederimports.com">ederimports.com ↗</button>
+                </div>
               </div>
-              <div class="file-line">
-                <span class="file-tag">Destino:</span>
-                <span class="mono truncate muted" id="txActiveCurDest">—</span>
-              </div>
-            </div>
+              <div class="os-body" id="txQueueOfferBody"></div>
+              <div class="offers-rotate-track"><div class="offers-rotate-fill" id="txQueueOffersBar"></div></div>
+            </section>
 
             <div class="ac-controls">
               <button class="btn-ctrl mini sm" id="btnMultiMinimal">◰ Modo Minimalista</button>
@@ -626,6 +653,9 @@
         <span>Equipamentos Fotográficos e Audiovisuais</span>
       </div>
       <div class="credits-links">
+        <button class="credit-pill store" id="btnFooterSite" title="Abrir loja oficial da Eder Imports (www.ederimports.com)">
+          www.ederimports.com ↗
+        </button>
         <button class="credit-pill whatsapp" id="btnFooterWhatsApp" title="Abrir conversa no WhatsApp da Eder Imports">
           WhatsApp: (65) 98143-9896
         </button>
@@ -687,7 +717,7 @@
         <div class="brand-icon lg"><span class="brand-monogram">EI</span></div>
         <div>
           <h3>Eder Imports — Descarga</h3>
-          <p id="aboutVersionLabel">Versão 1.8.0 • Ferramenta para Fotógrafos e Videomakers</p>
+          <p id="aboutVersionLabel">Versão 1.9.0 • Ferramenta para Fotógrafos e Videomakers</p>
         </div>
       </div>
       <div class="about-desc">
