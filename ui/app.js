@@ -2211,6 +2211,80 @@ function bindStoreOffersEvents() {
   });
 }
 
+function bindWindowResizeHandles() {
+  const handles = document.querySelectorAll(".resize-handle[data-resize]");
+  if (!handles.length) return;
+
+  let activeEdge = null;
+  let activeEl = null;
+  let activePointerId = null;
+  let rafId = null;
+
+  const scheduleUpdate = () => {
+    if (rafId || !activeEdge) return;
+    rafId = requestAnimationFrame(async () => {
+      rafId = null;
+      if (!activeEdge || !api() || !api().update_window_resize) return;
+      try {
+        await api().update_window_resize();
+      } catch (_) {}
+    });
+  };
+
+  const finishResize = async () => {
+    if (!activeEdge) return;
+    activeEdge = null;
+    if (rafId) {
+      cancelAnimationFrame(rafId);
+      rafId = null;
+    }
+    if (activeEl && activePointerId !== null) {
+      try {
+        activeEl.releasePointerCapture(activePointerId);
+      } catch (_) {}
+    }
+    activeEl = null;
+    activePointerId = null;
+    document.body.style.userSelect = "";
+    try {
+      if (api() && api().end_window_resize) await api().end_window_resize();
+    } catch (_) {}
+    if (AppState.viewMode === "transfer" && !AppState.isMinimalMode) {
+      redrawActiveTransferChart();
+    }
+  };
+
+  handles.forEach((el) => {
+    el.addEventListener("pointerdown", async (e) => {
+      if (e.button !== 0 || AppState.isMinimalMode || document.body.classList.contains("is-maximized")) return;
+      if (!api() || !api().start_window_resize) return;
+      e.preventDefault();
+      e.stopPropagation();
+      const edge = el.dataset.resize;
+      const res = await api().start_window_resize(edge);
+      if (!res || !res.ok) return;
+      activeEdge = edge;
+      activeEl = el;
+      activePointerId = e.pointerId;
+      document.body.style.userSelect = "none";
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch (_) {}
+    });
+
+    el.addEventListener("pointermove", (e) => {
+      if (!activeEdge || activeEl !== el) return;
+      e.preventDefault();
+      scheduleUpdate();
+    });
+
+    el.addEventListener("pointerup", () => finishResize());
+    el.addEventListener("pointercancel", () => finishResize());
+  });
+
+  window.addEventListener("blur", () => finishResize());
+}
+
 /* ---------------- Built-in Auto-Updater ---------------- */
 
 function openUpdateModal(info) {
@@ -2351,11 +2425,17 @@ function openHistoryModal() {
 
 function bindEvents() {
   // Custom titlebar
+  const doToggleMaximize = async () => {
+    const res = await api().window_toggle_maximize();
+    if (res && typeof res.maximized === "boolean") {
+      document.body.classList.toggle("is-maximized", res.maximized);
+    }
+  };
   $("btnWinMinimal").addEventListener("click", enterMinimalMode);
   $("btnWinMinimize").addEventListener("click", () => api().window_minimize());
-  $("btnWinMaximize").addEventListener("click", () => api().window_toggle_maximize());
+  $("btnWinMaximize").addEventListener("click", doToggleMaximize);
   $("btnWinClose").addEventListener("click", () => api().window_close());
-  $("winTitlebarDrag").addEventListener("dblclick", () => api().window_toggle_maximize());
+  $("winTitlebarDrag").addEventListener("dblclick", doToggleMaximize);
 
   // Minimalist Mode controls
   $("btnMiniExpand").addEventListener("mousedown", (e) => e.stopPropagation());
@@ -2708,6 +2788,7 @@ function bindEvents() {
   $("btnAboutWhatsApp").addEventListener("click", openWhatsApp);
   if ($("btnFooterSite")) $("btnFooterSite").addEventListener("click", openStoreSite);
   bindStoreOffersEvents();
+  bindWindowResizeHandles();
 
   $("btnUpdateAvailable").addEventListener("click", () => {
     if (AppState.updateInfo) openUpdateModal(AppState.updateInfo);

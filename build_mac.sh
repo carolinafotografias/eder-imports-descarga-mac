@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")"
-VERSION="1.9.0"
+VERSION="1.9.1"
 ARCH="$(uname -m)"
 DMG_NAME="EderImports_Descarga_v${VERSION}_Mac_${ARCH}.dmg"
 

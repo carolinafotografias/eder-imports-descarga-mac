@@ -158,11 +158,25 @@ class EderImportsMacAPI:
         self._is_maximized = False
         self._is_minimal = False
         self._saved_geom: tuple[int, int, int, int, bool] | None = None
+        self._resize_session: dict[str, Any] | None = None
 
     def attach_window(self, window: webview.Window) -> None:
         self.window = window
         self._js_dispatcher.attach_window(window)
+        self._enable_macos_resizable()
         self.drive_monitor.start()
+
+    def _enable_macos_resizable(self) -> None:
+        """Enable native Cocoa NSWindowStyleMaskResizable on frameless macOS window."""
+        if sys.platform != "darwin" or not self.window:
+            return
+        try:
+            native = getattr(self.window, "native", None)
+            if native is not None and hasattr(native, "styleMask") and hasattr(native, "setStyleMask_"):
+                # NSWindowStyleMaskResizable = 1 << 3 (8)
+                native.setStyleMask_(int(native.styleMask()) | 8)
+        except Exception:
+            pass
 
     def shutdown(self) -> None:
         self._js_dispatcher.stop()
@@ -287,6 +301,76 @@ class EderImportsMacAPI:
                 self.window.destroy()
             except Exception as exc:
                 return {"ok": False, "error": str(exc)}
+        return {"ok": True}
+
+    def _get_mac_cursor(self) -> tuple[float, float] | None:
+        if sys.platform != "darwin":
+            return None
+        try:
+            from AppKit import NSEvent, NSScreen  # type: ignore[import-not-found]
+
+            loc = NSEvent.mouseLocation()
+            screen = NSScreen.mainScreen()
+            scr_h = float(screen.frame().size.height) if screen else 900.0
+            # Convert Cocoa bottom-left Y to top-left Y matching pywebview
+            return float(loc.x), scr_h - float(loc.y)
+        except Exception:
+            return None
+
+    def start_window_resize(self, edge: str) -> dict[str, Any]:
+        if not self.window or self._is_minimal or self._is_maximized:
+            return {"ok": False}
+        edge = str(edge or "").strip().lower()
+        if edge not in {"n", "s", "e", "w", "ne", "nw", "se", "sw"}:
+            return {"ok": False}
+        pos = self._get_mac_cursor()
+        if pos is None:
+            return {"ok": False}
+        self._resize_session = {
+            "edge": edge,
+            "cx": pos[0],
+            "cy": pos[1],
+            "x": int(getattr(self.window, "x", 80) or 80),
+            "y": int(getattr(self.window, "y", 60) or 60),
+            "w": int(getattr(self.window, "width", 1280) or 1280),
+            "h": int(getattr(self.window, "height", 830) or 830),
+        }
+        return {"ok": True}
+
+    def update_window_resize(self) -> dict[str, Any]:
+        sess = self._resize_session
+        if not sess or not self.window or self._is_minimal or self._is_maximized:
+            return {"ok": False}
+        pos = self._get_mac_cursor()
+        if pos is None:
+            return {"ok": False}
+        dx = int(round(pos[0] - sess["cx"]))
+        dy = int(round(pos[1] - sess["cy"]))
+        edge = sess["edge"]
+        min_w, min_h = 860, 560
+        nx, ny, nw, nh = sess["x"], sess["y"], sess["w"], sess["h"]
+        if "e" in edge:
+            nw = max(min_w, sess["w"] + dx)
+        if "s" in edge:
+            nh = max(min_h, sess["h"] + dy)
+        if "w" in edge:
+            new_w = max(min_w, sess["w"] - dx)
+            nx = sess["x"] + (sess["w"] - new_w)
+            nw = new_w
+        if "n" in edge:
+            new_h = max(min_h, sess["h"] - dy)
+            ny = sess["y"] + (sess["h"] - new_h)
+            nh = new_h
+        try:
+            self.window.resize(int(nw), int(nh))
+            if "w" in edge or "n" in edge:
+                self.window.move(int(nx), int(ny))
+            return {"ok": True}
+        except Exception:
+            return {"ok": False}
+
+    def end_window_resize(self) -> dict[str, Any]:
+        self._resize_session = None
         return {"ok": True}
 
     def set_minimal_mode(self, enabled: bool) -> dict[str, Any]:
