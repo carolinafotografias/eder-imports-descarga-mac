@@ -13,9 +13,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: macos-15
+          - os: macos-latest
             label: Apple-Silicon
-          - os: macos-15-intel
+          - os: macos-26-intel
             label: Intel
 
     steps:
