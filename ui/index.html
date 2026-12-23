@@ -496,7 +496,7 @@
           </div>
           <div class="kpi-box">
             <span class="kpi-lbl">Tempo restante</span>
-            <strong class="kpi-val mono" id="txSingleEta">Calculando...</strong>
+            <strong class="kpi-val amber mono" id="txSingleEta">Calculando...</strong>
           </div>
           <div class="kpi-box">
             <span class="kpi-lbl">Arquivos copiados</span>
@@ -510,12 +510,11 @@
 
         <div class="graph-card">
           <div class="graph-hdr">
-            <span>Velocidade de transferência ao vivo</span>
+            <span>Progresso e velocidade ao vivo</span>
             <span class="mono" style="color:#86efac" id="txSinglePeak">Pico: 0,0 MB/s</span>
           </div>
-          <canvas id="txSingleSpeedCanvas" width="1160" height="86"></canvas>
-          <div class="prog-track">
-            <div class="prog-fill" id="txSingleBar" style="width: 0%"></div>
+          <div class="graph-stage">
+            <canvas id="txSingleSpeedCanvas" width="1160" height="140"></canvas>
           </div>
           <div class="cur-file-inline mono">
             <span class="truncate"><span class="file-tag-inline">Arquivo:</span> <strong id="txSingleCurFile">—</strong></span>
@@ -523,16 +522,13 @@
           </div>
         </div>
 
-        <!-- Eder Imports Live Store Offers Showcase -->
+        <!-- Compact Eder Imports Live Store Offers Strip (no time bar) -->
         <section class="offers-panel" id="txSingleOffersPanel">
           <div class="offers-hdr">
             <div class="offers-hdr-left">
               <img class="ei-store-logo" src="eder_imports_logo.png" alt="Eder Imports" />
-              <div class="offers-msg-wrap">
-                <span class="safe-pill">✓ Cópia segura</span>
-                <div class="offers-headline">
-                  Enquanto seu cartão é descarregado com segurança, que tal conferir as <span>ofertas da Eder Imports</span>?
-                </div>
+              <div class="offers-headline">
+                Enquanto seu cartão é descarregado com segurança, que tal conferir as <span>ofertas da Eder Imports</span>?
               </div>
             </div>
             <div class="offers-hdr-right">
@@ -543,7 +539,6 @@
             </div>
           </div>
           <div class="offers-cards-grid" id="txSingleOffersGrid"></div>
-          <div class="offers-rotate-track"><div class="offers-rotate-fill" id="txSingleOffersBar"></div></div>
         </section>
 
         <div class="tx-actions-bar">
@@ -606,24 +601,26 @@
 
             <div class="ac-kpi-4">
               <div class="ac-kpi"><span>Velocidade</span><strong class="green mono" id="txActiveSpeed">0,0 MB/s</strong></div>
-              <div class="ac-kpi"><span>Restante</span><strong class="mono" id="txActiveEta">Calculando...</strong></div>
+              <div class="ac-kpi"><span>Tempo restante</span><strong class="amber mono" id="txActiveEta">Calculando...</strong></div>
               <div class="ac-kpi"><span>Arquivos</span><strong class="mono" id="txActiveItems">0 / 0</strong></div>
               <div class="ac-kpi"><span>Volume</span><strong class="mono" id="txActiveVolume">0 B</strong></div>
             </div>
 
             <div class="ac-graph-wrap">
               <div class="graph-hdr">
-                <span id="txActiveGraphLabel">Gráfico de velocidade</span>
+                <span id="txActiveGraphLabel">Progresso e velocidade</span>
                 <span class="mono" style="color:#86efac" id="txActivePeak">Pico: 0,0 MB/s</span>
               </div>
-              <canvas id="txQueueSpeedCanvas" width="700" height="92"></canvas>
+              <div class="graph-stage queue">
+                <canvas id="txQueueSpeedCanvas" width="700" height="126"></canvas>
+              </div>
               <div class="cur-file-inline compact mono">
                 <span class="truncate"><span class="file-tag-inline">Arquivo:</span> <strong id="txActiveCurFile">—</strong></span>
                 <span class="truncate muted" id="txActiveCurDest">—</span>
               </div>
             </div>
 
-            <!-- Compact Rotating Store Offer Strip (TeraCopy Queue Mode) -->
+            <!-- Ultra-Compact Rotating Store Offer Strip (TeraCopy Queue Mode — no time bar) -->
             <section class="offers-strip" id="txQueueOffersPanel">
               <div class="os-top">
                 <div class="os-top-left">
@@ -638,7 +635,6 @@
                 </div>
               </div>
               <div class="os-body" id="txQueueOfferBody"></div>
-              <div class="offers-rotate-track"><div class="offers-rotate-fill" id="txQueueOffersBar"></div></div>
             </section>
 
             <div class="ac-controls">
@@ -726,7 +722,7 @@
         <div class="brand-icon lg"><span class="brand-monogram">EI</span></div>
         <div>
           <h3>Eder Imports — Descarga</h3>
-          <p id="aboutVersionLabel">Versão 1.9.1 • Ferramenta para Fotógrafos e Videomakers</p>
+          <p id="aboutVersionLabel">Versão 1.9.2 • Ferramenta para Fotógrafos e Videomakers</p>
         </div>
       </div>
       <div class="about-desc">

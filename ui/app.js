@@ -49,6 +49,9 @@ const AppState = {
     space: { all_ok: true, total_files: 0, total_bytes: 0, drives: [] },
   },
   speedSamples: [],
+  speedPoints: [],
+  currentPercent: 0,
+  currentSpeedMBs: 0,
   peakSpeedMBs: 0,
   lastActiveJobId: "",
   lastProgressData: null,
@@ -1227,6 +1230,9 @@ async function startOrEnqueueCurrent() {
   AppState.queue = res.queue || AppState.queue;
   if (res.started_now) {
     AppState.speedSamples = [];
+    AppState.speedPoints = [];
+    AppState.currentPercent = 0;
+    AppState.currentSpeedMBs = 0;
     AppState.peakSpeedMBs = 0;
     AppState.lastActiveJobId = "";
     AppState.lastProgressData = null;
@@ -1421,6 +1427,9 @@ window.onQueueProgress = function (data) {
   if (data.job_id && data.job_id !== AppState.lastActiveJobId) {
     AppState.lastActiveJobId = data.job_id;
     AppState.speedSamples = [];
+    AppState.speedPoints = [];
+    AppState.currentPercent = 0;
+    AppState.currentSpeedMBs = 0;
     AppState.peakSpeedMBs = 0;
     if (AppState.viewMode === "transfer" && !AppState.isMinimalMode) {
       ensureStoreOffersLoadedAndRotate();
@@ -1429,9 +1438,25 @@ window.onQueueProgress = function (data) {
 
   const speedMBs = (data.speed_bps || 0) / (1024 * 1024);
   const peakMBs = (data.peak_speed_bps || 0) / (1024 * 1024);
+  const curPct = Math.max(0, Math.min(100, Number(data.percent) || 0));
+  AppState.currentPercent = curPct;
+  AppState.currentSpeedMBs = speedMBs;
   AppState.speedSamples.push(speedMBs);
   if (AppState.speedSamples.length > MAX_GRAPH_POINTS) AppState.speedSamples.shift();
   AppState.peakSpeedMBs = Math.max(AppState.peakSpeedMBs, peakMBs);
+
+  if (!Array.isArray(AppState.speedPoints)) AppState.speedPoints = [];
+  if (AppState.speedPoints.length === 0 && curPct > 0) {
+    AppState.speedPoints.push({ pct: 0, speed: speedMBs });
+  }
+  const lastPt = AppState.speedPoints[AppState.speedPoints.length - 1];
+  if (lastPt && Math.abs(curPct - lastPt.pct) < 0.35) {
+    lastPt.pct = Math.max(lastPt.pct, curPct);
+    lastPt.speed = speedMBs;
+  } else {
+    AppState.speedPoints.push({ pct: curPct, speed: speedMBs });
+    if (AppState.speedPoints.length > 260) AppState.speedPoints.shift();
+  }
 
   const jobs = AppState.queue.jobs || [];
   const isMulti = jobs.length >= 2;
@@ -1503,9 +1528,6 @@ function applyProgressToTransferUI(data, isMulti) {
     $("txSingleItems").textContent = `${data.files_completed} / ${data.total_files}`;
     $("txSingleVolume").textContent = `${formatBytes(data.bytes_copied)} / ${formatBytes(data.total_bytes)}`;
     $("txSinglePeak").textContent = `Média: ${formatSpeed(data.avg_speed_bps)} • Pico: ${formatSpeed(data.peak_speed_bps)}`;
-    const bar = $("txSingleBar");
-    bar.style.width = `${Math.min(100, data.percent || 0)}%`;
-    bar.classList.toggle("paused", Boolean(data.paused));
     $("txSingleCurFile").textContent = data.current_file || "—";
     $("txSingleCurDest").textContent = data.current_dest || "—";
     $("btnSinglePause").textContent = pauseText;
@@ -1534,7 +1556,14 @@ function applyProgressToTransferUI(data, isMulti) {
 function redrawActiveTransferChart() {
   const jobs = (AppState.queue && AppState.queue.jobs) || [];
   const canvasId = jobs.length >= 2 ? "txQueueSpeedCanvas" : "txSingleSpeedCanvas";
-  drawSpeedChart(canvasId, AppState.speedSamples, AppState.peakSpeedMBs, AppState.queue.paused);
+  drawSpeedChart(
+    canvasId,
+    AppState.speedPoints || [],
+    AppState.peakSpeedMBs,
+    AppState.queue.paused,
+    AppState.currentPercent || 0,
+    AppState.currentSpeedMBs || 0
+  );
 }
 
 window.onQueueComplete = async function (summary) {
@@ -1738,102 +1767,184 @@ function renderResultJobsList(jobs) {
   }
 }
 
-/* ---------------- Speed Chart Renderer ---------------- */
+/* ---------------- Windows-Style Progressive Speed Chart Renderer ---------------- */
 
-function drawSpeedChart(canvasId, samples, peakMBs, isPaused) {
+function drawSpeedChart(canvasId, points, peakMBs, isPaused, percent, currentSpeedMBs) {
   const canvas = $(canvasId);
   if (!canvas) return;
   const dpr = window.devicePixelRatio || 1;
   const rect = canvas.getBoundingClientRect();
   const w = Math.max(280, Math.floor(rect.width));
-  const h = Math.max(120, Math.floor(rect.height));
+  const h = Math.max(106, Math.floor(rect.height));
 
-  if (canvas.width !== w * dpr || canvas.height !== h * dpr) {
-    canvas.width = w * dpr;
-    canvas.height = h * dpr;
+  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+    canvas.width = Math.round(w * dpr);
+    canvas.height = Math.round(h * dpr);
   }
 
   const ctx = canvas.getContext("2d");
   ctx.save();
   ctx.scale(dpr, dpr);
 
-  ctx.fillStyle = "#0e1015";
+  ctx.fillStyle = "#0d0f16";
   ctx.fillRect(0, 0, w, h);
 
+  const pct = Math.max(0, Math.min(100, Number(percent) || 0));
+  const progX = (pct / 100) * w;
   const padTop = 18;
-  const padBottom = 18;
-  const padLeft = 8;
-  const padRight = 8;
-  const plotW = w - padLeft - padRight;
-  const plotH = h - padTop - padBottom;
+  const padBottom = 10;
+  const plotH = Math.max(40, h - padTop - padBottom);
 
-  const maxObserved = Math.max(10, peakMBs || 0, ...(samples || []));
+  const speeds = (points || []).map((p) => Number(p.speed) || 0);
+  const maxObserved = Math.max(10, peakMBs || 0, currentSpeedMBs || 0, ...speeds);
   const yMax = Math.ceil((maxObserved * 1.18) / 10) * 10;
 
   ctx.strokeStyle = "rgba(255, 255, 255, 0.06)";
   ctx.lineWidth = 1;
-  for (let i = 0; i <= 4; i++) {
-    const y = padTop + (plotH * i) / 4;
+  for (let i = 1; i <= 3; i++) {
+    const y = Math.round((h * i) / 4) + 0.5;
     ctx.beginPath();
-    ctx.moveTo(padLeft, y);
-    ctx.lineTo(w - padRight, y);
-    ctx.stroke();
-  }
-  for (let i = 0; i <= 6; i++) {
-    const x = padLeft + (plotW * i) / 6;
-    ctx.beginPath();
-    ctx.moveTo(x, padTop);
-    ctx.lineTo(x, padTop + plotH);
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
     ctx.stroke();
   }
 
-  ctx.fillStyle = "#858594";
-  ctx.font = '11px "Cascadia Mono", Consolas, monospace';
-  ctx.fillText(`${yMax} MB/s`, padLeft + 4, 13);
-  ctx.fillText("0 MB/s", padLeft + 4, h - 5);
+  ctx.save();
+  ctx.setLineDash([4, 4]);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.05)";
+  for (let q = 1; q <= 3; q++) {
+    const x = Math.round((w * q) / 4) + 0.5;
+    ctx.beginPath();
+    ctx.moveTo(x, 0);
+    ctx.lineTo(x, h);
+    ctx.stroke();
+  }
+  ctx.restore();
 
-  if (samples && samples.length > 0) {
-    const stepX = plotW / (MAX_GRAPH_POINTS - 1);
-    const startIdx = MAX_GRAPH_POINTS - samples.length;
+  const accentStroke = isPaused ? "#f59e0b" : "#4ade80";
+  const accentBar = isPaused ? "#f59e0b" : "#22c55e";
+
+  if (progX > 1) {
+    const bgGrad = ctx.createLinearGradient(0, 0, progX, 0);
+    if (isPaused) {
+      bgGrad.addColorStop(0, "rgba(245, 158, 11, 0.11)");
+      bgGrad.addColorStop(1, "rgba(245, 158, 11, 0.20)");
+    } else {
+      bgGrad.addColorStop(0, "rgba(22, 163, 74, 0.13)");
+      bgGrad.addColorStop(1, "rgba(34, 197, 94, 0.22)");
+    }
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, progX, h);
+
+    const pts = [];
+    if (points && points.length > 0) {
+      for (const pt of points) {
+        const px = Math.min(progX, Math.max(0, (Number(pt.pct) / 100) * w));
+        const clamped = Math.max(0, Math.min(yMax, Number(pt.speed) || 0));
+        const py = padTop + plotH - (clamped / yMax) * plotH;
+        pts.push({ x: px, y: py });
+      }
+    }
+    const tipSpeed = Math.max(0, Math.min(yMax, Number(currentSpeedMBs) || 0));
+    const tipY = padTop + plotH - (tipSpeed / yMax) * plotH;
+    if (pts.length === 0) {
+      pts.push({ x: 0, y: tipY }, { x: progX, y: tipY });
+    } else {
+      if (pts[0].x > 1) pts.unshift({ x: 0, y: pts[0].y });
+      if (pts[pts.length - 1].x < progX - 0.5) pts.push({ x: progX, y: tipY });
+    }
 
     ctx.beginPath();
-    samples.forEach((val, idx) => {
-      const x = padLeft + (startIdx + idx) * stepX;
-      const clamped = Math.max(0, Math.min(yMax, val));
-      const y = padTop + plotH - (clamped / yMax) * plotH;
-      if (idx === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
+    ctx.moveTo(pts[0].x, h);
+    for (const p of pts) ctx.lineTo(p.x, p.y);
+    ctx.lineTo(progX, h);
+    ctx.closePath();
+
+    const curveGrad = ctx.createLinearGradient(0, padTop, 0, h);
+    if (isPaused) {
+      curveGrad.addColorStop(0, "rgba(245, 158, 11, 0.48)");
+      curveGrad.addColorStop(1, "rgba(245, 158, 11, 0.08)");
+    } else {
+      curveGrad.addColorStop(0, "rgba(34, 197, 94, 0.52)");
+      curveGrad.addColorStop(1, "rgba(22, 163, 74, 0.10)");
+    }
+    ctx.fillStyle = curveGrad;
+    ctx.fill();
+
+    ctx.beginPath();
+    pts.forEach((p, idx) => {
+      if (idx === 0) ctx.moveTo(p.x, p.y);
+      else ctx.lineTo(p.x, p.y);
     });
-
-    ctx.strokeStyle = isPaused ? "#f59e0b" : "#22c55e";
-    ctx.lineWidth = 2.4;
+    ctx.strokeStyle = accentStroke;
+    ctx.lineWidth = 2.6;
     ctx.lineJoin = "round";
     ctx.stroke();
 
-    const lastX = padLeft + (startIdx + samples.length - 1) * stepX;
-    const firstX = padLeft + startIdx * stepX;
-    ctx.lineTo(lastX, padTop + plotH);
-    ctx.lineTo(firstX, padTop + plotH);
-    ctx.closePath();
-
-    const grad = ctx.createLinearGradient(0, padTop, 0, padTop + plotH);
-    if (isPaused) {
-      grad.addColorStop(0, "rgba(245, 158, 11, 0.32)");
-      grad.addColorStop(1, "rgba(245, 158, 11, 0.02)");
-    } else {
-      grad.addColorStop(0, "rgba(34, 197, 94, 0.34)");
-      grad.addColorStop(1, "rgba(34, 197, 94, 0.02)");
-    }
-    ctx.fillStyle = grad;
-    ctx.fill();
-
-    const lastVal = samples[samples.length - 1];
-    const dotY = padTop + plotH - (Math.max(0, Math.min(yMax, lastVal)) / yMax) * plotH;
+    ctx.save();
     ctx.beginPath();
-    ctx.arc(lastX, dotY, 4, 0, Math.PI * 2);
-    ctx.fillStyle = isPaused ? "#f59e0b" : "#4ade80";
+    ctx.rect(0, 0, progX, h);
+    ctx.clip();
+    const wmFontSize = Math.round(Math.max(36, Math.min(82, h * 0.62)));
+    ctx.font = `900 ${wmFontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = isPaused ? "rgba(253, 230, 138, 0.28)" : "rgba(187, 247, 208, 0.26)";
+    ctx.fillText(`${Math.round(pct)}%`, progX / 2, h * 0.56);
+    ctx.restore();
+
+    ctx.fillStyle = accentBar;
+    ctx.fillRect(0, h - 4, progX, 4);
+
+    const lineX = Math.min(w - 1.5, Math.max(1.5, progX));
+    ctx.strokeStyle = accentStroke;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(lineX, 0);
+    ctx.lineTo(lineX, h);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(lineX, tipY, 5, 0, Math.PI * 2);
+    ctx.fillStyle = isPaused ? "#fde68a" : "#86efac";
     ctx.fill();
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = isPaused ? "#451a03" : "#052e16";
+    ctx.stroke();
+
+    const badgeTxt = isPaused ? "Pausado" : `${Math.round(currentSpeedMBs || 0)} MB/s`;
+    ctx.font = '800 11.5px Menlo, Consolas, monospace';
+    const txtW = ctx.measureText(badgeTxt).width;
+    const badgeW = Math.ceil(txtW + 18);
+    const badgeH = 22;
+    const placeLeft = lineX + 10 + badgeW > w - 8;
+    const bx = placeLeft ? Math.max(8, lineX - 10 - badgeW) : Math.min(w - badgeW - 8, lineX + 10);
+    const by = 10;
+
+    ctx.fillStyle = isPaused ? "rgba(45, 28, 8, 0.92)" : "rgba(14, 34, 24, 0.92)";
+    ctx.strokeStyle = accentBar;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    if (ctx.roundRect) ctx.roundRect(bx, by, badgeW, badgeH, 6);
+    else ctx.rect(bx, by, badgeW, badgeH);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = isPaused ? "#fde68a" : "#86efac";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(badgeTxt, bx + badgeW / 2, by + badgeH / 2 + 0.5);
   }
+
+  ctx.font = '700 11px Menlo, Consolas, monospace';
+  ctx.textBaseline = "alphabetic";
+  ctx.textAlign = "left";
+  ctx.fillStyle = "#7c879f";
+  ctx.fillText(`${yMax} MB/s`, 10, 16);
+  ctx.fillText("0 MB/s", 10, h - 10);
+  ctx.textAlign = "right";
+  ctx.fillStyle = "#525d75";
+  ctx.fillText("100%", w - 10, h - 10);
 
   ctx.restore();
 }
@@ -2005,7 +2116,6 @@ function startOffersRotation() {
     return;
   }
   StoreOffersState.elapsedMs = 0;
-  updateOffersProgressBars(0);
   StoreOffersState.timerId = setInterval(() => {
     if (AppState.viewMode !== "transfer" || AppState.isMinimalMode) {
       stopOffersRotation();
@@ -2013,8 +2123,6 @@ function startOffersRotation() {
     }
     if (StoreOffersState.hovered) return;
     StoreOffersState.elapsedMs += StoreOffersState.TICK_MS;
-    const pct = Math.min(100, (StoreOffersState.elapsedMs / StoreOffersState.ROTATE_MS) * 100);
-    updateOffersProgressBars(pct);
     if (StoreOffersState.elapsedMs >= StoreOffersState.ROTATE_MS) {
       StoreOffersState.elapsedMs = 0;
       advanceOffers(1);
@@ -2027,13 +2135,6 @@ function stopOffersRotation() {
     clearInterval(StoreOffersState.timerId);
     StoreOffersState.timerId = null;
   }
-}
-
-function updateOffersProgressBars(pct) {
-  const b1 = $("txSingleOffersBar");
-  const b2 = $("txQueueOffersBar");
-  if (b1) b1.style.width = `${pct}%`;
-  if (b2) b2.style.width = `${pct}%`;
 }
 
 function advanceOffers(delta) {
@@ -2050,7 +2151,6 @@ function advanceOffers(delta) {
     renderSingleOffersPage();
   }
   StoreOffersState.elapsedMs = 0;
-  updateOffersProgressBars(0);
 }
 
 function openOfferUrl(url) {
@@ -2106,20 +2206,15 @@ function renderSingleOffersPage() {
         <img src="${escapeHtml(p.imagem_url)}" alt="${escapeHtml(p.nome)}" loading="eager" />
       </div>
       <div class="offer-info">
-        <div>
-          <div class="offer-tags">
-            ${badgeHtml}
-            <span class="offer-cat-tag">${escapeHtml(p.categoria)}</span>
-          </div>
-          <div class="offer-name" title="${escapeHtml(p.nome)}">${escapeHtml(p.nome)}</div>
+        <div class="offer-tags">
+          ${badgeHtml}
+          <span class="offer-cat-tag">${escapeHtml(p.categoria)}</span>
         </div>
-        <div>
-          <div class="offer-price-row">
-            <div class="offer-price mono">${escapeHtml(p.preco_fmt)}</div>
-            <div class="offer-installment">Pix, débito ou até 18x no cartão</div>
-          </div>
+        <div class="offer-name" title="${escapeHtml(p.nome)}">${escapeHtml(p.nome)}</div>
+        <div class="offer-bottom-row">
+          <div class="offer-price mono">${escapeHtml(p.preco_fmt)}</div>
           <div class="offer-actions">
-            <button class="offer-btn-site">Ver no site ↗</button>
+            <button class="offer-btn-site">Ver ↗</button>
             <button class="offer-btn-wa">WhatsApp</button>
           </div>
         </div>
@@ -2168,12 +2263,11 @@ function renderQueueOfferSlide() {
     <div class="os-info">
       <span class="os-badge">${escapeHtml(badgeText)}</span>
       <div class="os-name" title="${escapeHtml(p.nome)}">${escapeHtml(p.nome)}</div>
-      <div class="os-sub">Pix, débito ou até 18x no cartão • Pronta entrega e envio</div>
     </div>
     <div class="os-cta-col">
       <div class="os-price mono">${escapeHtml(p.preco_fmt)}</div>
       <div class="os-btns">
-        <button class="offer-btn-site">Ver no site ↗</button>
+        <button class="offer-btn-site">Ver ↗</button>
         <button class="offer-btn-wa">WhatsApp</button>
       </div>
     </div>
@@ -2602,6 +2696,9 @@ function bindEvents() {
     }
     AppState.queue = res.queue;
     AppState.speedSamples = [];
+    AppState.speedPoints = [];
+    AppState.currentPercent = 0;
+    AppState.currentSpeedMBs = 0;
     AppState.peakSpeedMBs = 0;
     AppState.lastActiveJobId = "";
     AppState.lastProgressData = null;
